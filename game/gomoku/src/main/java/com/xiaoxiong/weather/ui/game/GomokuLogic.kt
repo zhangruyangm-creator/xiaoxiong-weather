@@ -263,30 +263,32 @@ internal fun gomokuMoveHeuristic(
     var score = 0
     // 越靠中心越好：15×15 中心(7,7) 约 +14，边角接近 0
     score += (GOMOKU_SIZE - 1 - abs(row - GOMOKU_SIZE / 2) - abs(col - GOMOKU_SIZE / 2))
-    if (gomokuFiveThreatsThrough(board, index, color, 2) >= 2) {
-        score += 80_000
-    }
+    // 叉杀（活四 / 双四）识别：复用下面逐轴分析的结果（cnt>=4 时开度即其成五点数量），
+    // 避免在评估热路径里再做整轮 gomokuFiveThreatsThrough 全盘扫描。
+    var myThreats = 0
     for (d in GOMOKU_DIRS.indices step 2) {
         val dr = GOMOKU_DIRS[d]
         val dc = GOMOKU_DIRS[d + 1]
         val (cnt, open) = gomokuAnalyzeLine(board, row, col, dr, dc, color)
+        if (cnt >= 4) myThreats += open
         score += gomokuLineScore(cnt, open)
     }
+    if (myThreats >= 2) score += 80_000
     board[index] = GOMOKU_EMPTY
     val opp = gomokuOpponent(color)
     board[index] = opp
     if (gomokuWinAt(board, index, opp)) {
         score += 400_000
     } else {
-        if (gomokuFiveThreatsThrough(board, index, opp, 2) >= 2) {
-            score += 70_000
-        }
+        var oppThreats = 0
         for (d in GOMOKU_DIRS.indices step 2) {
             val dr = GOMOKU_DIRS[d]
             val dc = GOMOKU_DIRS[d + 1]
             val (cnt, open) = gomokuAnalyzeLine(board, row, col, dr, dc, opp)
+            if (cnt >= 4) oppThreats += open
             score += gomokuLineScore(cnt, open) * 9 / 10
         }
+        if (oppThreats >= 2) score += 70_000
     }
     board[index] = GOMOKU_EMPTY
     return score
