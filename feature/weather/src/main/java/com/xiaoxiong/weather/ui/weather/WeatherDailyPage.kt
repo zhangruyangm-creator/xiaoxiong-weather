@@ -139,6 +139,14 @@ fun DailyPage(
                             },
                         )
                     }
+                DailyCardId.MOON ->
+                    item {
+                        MoonSection(
+                            city = weather.city,
+                            today = calendarToday,
+                            timezoneId = weather.timezone ?: weather.city.timezone,
+                        )
+                    }
                 DailyCardId.SEASON_TIPS ->
                     item {
                         SeasonTipsSection(

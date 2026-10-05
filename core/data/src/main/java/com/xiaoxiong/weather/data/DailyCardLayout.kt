@@ -8,6 +8,7 @@ enum class DailyCardId(
     @param:StringRes override val titleRes: Int,
 ) : CardId {
     FORECAST(R.string.daily_card_forecast),
+    MOON(R.string.daily_card_moon),
     SEASON_TIPS(R.string.daily_card_season),
     HISTORY(R.string.daily_card_history),
     ;

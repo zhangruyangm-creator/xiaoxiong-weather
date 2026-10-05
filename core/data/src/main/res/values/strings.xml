@@ -22,6 +22,7 @@
     <string name="hourly_card_strip">小时温度条</string>
     <string name="hourly_card_chart">小时走势图</string>
     <string name="daily_card_forecast">七日预报</string>
+    <string name="daily_card_moon">月亮</string>
     <string name="daily_card_season">时令物候</string>
     <string name="daily_card_history">历史天气</string>
 </resources>

@@ -74,4 +74,19 @@ object MoonPhaseCalculator {
         val epochDay = instant.epochSecond / 86400.0
         return epochDay + 2440587.5
     }
+
+    /** 下次满月所在日期（cycleFraction≈0.5）。 */
+    fun nextFullMoon(date: LocalDate): LocalDate = date.plusDays(daysUntil(date, 0.5))
+
+    /** 下次新月所在日期（cycleFraction≈0.0）。 */
+    fun nextNewMoon(date: LocalDate): LocalDate = date.plusDays(daysUntil(date, 0.0))
+
+    private fun daysUntil(
+        date: LocalDate,
+        target: Double,
+    ): Long {
+        val cycle = of(date).cycleFraction
+        val days = ((target - cycle + 1.0) % 1.0) * SYNODIC_DAYS
+        return Math.round(days).coerceAtLeast(1L)
+    }
 }

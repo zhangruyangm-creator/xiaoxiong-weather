@@ -22,6 +22,7 @@
     <string name="hourly_card_strip">Hourly temperature strip</string>
     <string name="hourly_card_chart">Hourly chart</string>
     <string name="daily_card_forecast">7-day forecast</string>
+    <string name="daily_card_moon">Moon</string>
     <string name="daily_card_season">Season &amp; phenology</string>
     <string name="daily_card_history">Past weather</string>
 </resources>

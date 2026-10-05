@@ -59,6 +59,15 @@
     <string name="daily_detail_sunset">日落 %1$s</string>
     <string name="daily_detail_wind">最大风速 %1$s</string>
     <string name="daily_detail_moon">%1$s · 约 %2$d%%</string>
+    <string name="moon_section_title">月亮</string>
+    <string name="moon_section_sub">月相 · 月出月落</string>
+    <string name="moon_illumination_age">照亮约 %1$d%% · 月龄 %2$d 天</string>
+    <string name="moon_rise">月出 %1$s</string>
+    <string name="moon_set">月落 %1$s</string>
+    <string name="moon_time_unknown">—</string>
+    <string name="moon_next_full">下次满月 %1$s</string>
+    <string name="moon_next_new">下次新月 %1$s</string>
+    <string name="moon_upcoming">未来七夜</string>
     <string name="cd_moon_phase">月相</string>
     <string name="cd_moon_phase_label">%1$s，%2$s</string>
     <string name="daily_empty">暂无七日预报数据</string>

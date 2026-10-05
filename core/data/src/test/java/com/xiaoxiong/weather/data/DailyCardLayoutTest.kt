@@ -22,11 +22,13 @@ class DailyCardLayoutTest {
                 DailyCardPref(DailyCardId.HISTORY, false),
             )
         val merged = DailyCardLayout.mergeWithDefaults(saved)
+        // 未保存的新卡（MOON）追加到末尾
         assertEquals(
             listOf(
                 DailyCardId.SEASON_TIPS,
                 DailyCardId.FORECAST,
                 DailyCardId.HISTORY,
+                DailyCardId.MOON,
             ),
             merged.map { it.id },
         )
@@ -65,9 +67,10 @@ class DailyCardLayoutTest {
 
     @Test
     fun move_reorders() {
+        // 默认顺序：FORECAST, MOON, SEASON_TIPS, HISTORY
         val moved = DailyCardLayout.move(DailyCardLayout.defaults, 0, 2)
-        assertEquals(DailyCardId.SEASON_TIPS, moved[0].id)
-        assertEquals(DailyCardId.HISTORY, moved[1].id)
+        assertEquals(DailyCardId.MOON, moved[0].id)
+        assertEquals(DailyCardId.SEASON_TIPS, moved[1].id)
         assertEquals(DailyCardId.FORECAST, moved[2].id)
     }
 }
