@@ -46,11 +46,16 @@ internal fun selectSevereNotificationSpecs(specs: List<WeatherAlertGenerator.Spe
                 spec.kind == AlertKind.SNOW_SOON
         }.distinctBy { it.kind to it.titleRes }
 
-/** 推送去重签名：城市 + 类型 + 文案；不同预警互不误伤，同名预警 6 小时内只发一次。 */
+/**
+ * 推送去重签名：城市 + 类型 + 文案 + 级别；不同预警互不误伤，同签名 6 小时内只发一次。
+ * severity 必须在签名里：UV/AQI/沙尘等 WATCH/WARNING 两档共用同一 titleRes，
+ * 缺了级别会让 6h 静默窗吞掉 WATCH→WARNING 的升级推送。
+ * 旧格式（无 severity 段）条目与新签名天然不匹配，随 6h 窗口自然过期即可，无需迁移。
+ */
 internal fun severeNotificationSignature(
     cityName: String,
     spec: WeatherAlertGenerator.Spec,
-): String = "$cityName|${spec.kind}|${spec.titleRes}"
+): String = "$cityName|${spec.kind}|${spec.titleRes}|${spec.severity}"
 
 /** 从快照生成通知候选（纯数据计算）：fresh 命中与联网刷新两条分支共用，避免跳过预警评估。 */
 internal fun notificationSpecs(snapshot: WeatherSnapshot): List<WeatherAlertGenerator.Spec> =

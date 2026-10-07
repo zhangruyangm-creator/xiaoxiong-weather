@@ -101,15 +101,33 @@ class SevereAlertNotificationsTest {
     }
 
     @Test
-    fun signature_includesCityKindAndTitle() {
+    fun signature_includesCityKindTitleAndSeverity() {
         val spec = spec(AlertKind.FOG, AlertSeverity.WARNING, titleRes = 42)
         assertEquals(
-            "青岛|FOG|42",
+            "青岛|FOG|42|WARNING",
             severeNotificationSignature("青岛", spec),
         )
         assertTrue(
             severeNotificationSignature("北京", spec) !=
                 severeNotificationSignature("青岛", spec),
+        )
+    }
+
+    @Test
+    fun signature_watchToWarningUpgrade_producesNewSignature() {
+        // UV/AQI/沙尘等 WATCH/WARNING 共用同一 titleRes：签名必须含级别，
+        // 否则 6h 静默窗会吞掉 WATCH→WARNING 的升级推送
+        val watch = spec(AlertKind.UV, AlertSeverity.WATCH, titleRes = 9)
+        val warning = spec(AlertKind.UV, AlertSeverity.WARNING, titleRes = 9)
+        assertTrue(
+            severeNotificationSignature("青岛", watch) !=
+                severeNotificationSignature("青岛", warning),
+        )
+        val aqiWatch = spec(AlertKind.AIR_QUALITY, AlertSeverity.WATCH, titleRes = 10)
+        val aqiWarning = spec(AlertKind.AIR_QUALITY, AlertSeverity.WARNING, titleRes = 10)
+        assertTrue(
+            severeNotificationSignature("青岛", aqiWatch) !=
+                severeNotificationSignature("青岛", aqiWarning),
         )
     }
 

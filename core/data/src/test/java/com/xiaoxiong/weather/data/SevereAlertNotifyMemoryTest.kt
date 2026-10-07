@@ -45,6 +45,23 @@ class SevereAlertNotifyMemoryTest {
     }
 
     @Test
+    fun parse_acceptsLegacySignatureWithoutSeverity() {
+        // 旧格式签名（城市|kind|titleRes，无 severity 段）无需迁移：
+        // 照常解析并按 6h 窗口自然过期；新旧格式混存互不影响
+        val parsed =
+            SevereAlertNotifyMemory.parse(
+                entries =
+                    setOf(
+                        "青岛|UV|9\t${now - 1_000}",
+                        "青岛|UV|9|WARNING\t${now - 2_000}",
+                    ),
+                now = now,
+            )
+        assertEquals(now - 1_000, parsed.getValue("青岛|UV|9"))
+        assertEquals(now - 2_000, parsed.getValue("青岛|UV|9|WARNING"))
+    }
+
+    @Test
     fun encode_roundTripsThroughParse() {
         val entries = mapOf("青岛|FOG|1" to now, "北京|UV|9" to now - 10_000)
         val encoded = SevereAlertNotifyMemory.encode(entries)
