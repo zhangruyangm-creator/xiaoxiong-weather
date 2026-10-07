@@ -483,12 +483,14 @@ internal fun reversiChooseAiMove(
     var best: Int? = null
     for (move in moves) {
         val newTop = reversiApplyMoveLogged(work, move.index, REVERSI_WHITE, flipLog, 0)
+        // 根节点把当前 bestScore 作为 alpha 传入：fail-soft 下搜得 <= alpha 的候选
+        // 不优于当前最佳，可安全跳过其剩余子树；搜得 > alpha 的分值仍是精确值。
         val score =
             reversiMinimax(
                 work,
                 difficulty.searchDepth - 1,
                 REVERSI_BLACK,
-                Int.MIN_VALUE / 4,
+                bestScore,
                 Int.MAX_VALUE / 4,
                 flipLog,
                 newTop,
@@ -497,9 +499,9 @@ internal fun reversiChooseAiMove(
                 exactThreshold,
             )
         reversiUndoMove(work, move.index, REVERSI_WHITE, flipLog, 0, newTop)
-        if (score > bestScore ||
-            (score == bestScore && best != null && reversiCornerBonus(move.index) > reversiCornerBonus(best))
-        ) {
+        // 同分时的角偏好已由 reversiSortedMoves 的排序保证（角排在最前，先搜先得）；
+        // alpha 传递后 fail-low 可能返回恰等于 bestScore 的上界值，平局加赛不再可靠，故用严格大于。
+        if (score > bestScore) {
             bestScore = score
             best = move.index
         }
