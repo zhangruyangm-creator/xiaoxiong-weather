@@ -103,6 +103,12 @@ internal const val REVERSI_MASTER_ENDGAME_EMPTIES = 16
 private const val REVERSI_EXACT_NODE_BUDGET = 250_000
 private const val REVERSI_MASTER_EXACT_NODE_BUDGET = 400_000
 
+/**
+ * 精确终局赢棋分基数：终局返回 ±([REVERSI_WIN_BASE] + 子数差)，保证必胜/必败严格大于
+ * 任何启发式评估分（[reversiEvaluate] 量级在 ±数千以内），避免与预算耗尽叶子的评估分混用量纲。
+ */
+internal const val REVERSI_WIN_BASE = 100_000
+
 internal fun reversiEndgameEmpties(difficulty: ReversiDifficulty): Int =
     if (difficulty.ordinal >= ReversiDifficulty.MASTER.ordinal) {
         REVERSI_MASTER_ENDGAME_EMPTIES
@@ -465,7 +471,8 @@ internal fun reversiChooseAiMove(
     val moves = reversiSortedMoves(board, REVERSI_WHITE)
     if (moves.isEmpty()) return null
     if (difficulty.greedyOnly) {
-        return moves.minByOrNull { it.flips + reversiCornerBonus(it.index) }?.index
+        // 真贪心：拿最多翻子、偏好角（角 +100 主导），符合入门档直觉行为
+        return moves.maxByOrNull { it.flips + reversiCornerBonus(it.index) }?.index
     }
     val work = board.copyOf()
     val flipLog = IntArray(REVERSI_FLIP_LOG_CAPACITY)
@@ -514,7 +521,13 @@ private fun reversiMinimax(
 ): Int {
     val inExact = exact || reversiEmptyCount(board) <= exactThreshold
     if (reversiIsGameOver(board)) {
-        return reversiCount(board, REVERSI_WHITE) - reversiCount(board, REVERSI_BLACK)
+        // 精确终局：±WIN_BASE + 子数差，量级严格高于任何启发式评估分（见 REVERSI_WIN_BASE）
+        val discDiff = reversiCount(board, REVERSI_WHITE) - reversiCount(board, REVERSI_BLACK)
+        return when {
+            discDiff > 0 -> REVERSI_WIN_BASE + discDiff
+            discDiff < 0 -> -REVERSI_WIN_BASE + discDiff
+            else -> 0
+        }
     }
     if (inExact) {
         if (exactBudget[0]-- <= 0) {

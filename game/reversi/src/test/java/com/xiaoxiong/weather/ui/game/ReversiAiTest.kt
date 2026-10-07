@@ -42,6 +42,36 @@ class ReversiAiTest {
     }
 
     @Test
+    fun beginner_greedyPrefersCornerOverMoreFlips() {
+        // 入门档为真贪心：角（+100）主导，即使翻子更少也取角
+        val board = IntArray(REVERSI_CELLS)
+        board[reversiIndex(0, 1)] = REVERSI_BLACK
+        board[reversiIndex(0, 2)] = REVERSI_WHITE
+        board[reversiIndex(5, 1)] = REVERSI_BLACK
+        board[reversiIndex(5, 2)] = REVERSI_BLACK
+        board[reversiIndex(5, 3)] = REVERSI_BLACK
+        board[reversiIndex(5, 4)] = REVERSI_WHITE
+        // 合法着：(0,0) 翻 1 + 角 100 = 101；(5,0) 翻 3 = 3 → 真贪心取角
+        assertEquals(2, reversiLegalMoves(board, REVERSI_WHITE).size)
+        assertEquals(reversiIndex(0, 0), reversiChooseAiMove(board, ReversiDifficulty.BEGINNER))
+    }
+
+    @Test
+    fun beginner_greedyTakesMaxFlipsWhenNoCorner() {
+        // 无角可取时取翻子最多者：(3,1) 翻 3；(5,4) 翻 2
+        val board = IntArray(REVERSI_CELLS)
+        board[reversiIndex(3, 2)] = REVERSI_BLACK
+        board[reversiIndex(3, 3)] = REVERSI_BLACK
+        board[reversiIndex(3, 4)] = REVERSI_BLACK
+        board[reversiIndex(3, 5)] = REVERSI_WHITE
+        board[reversiIndex(5, 5)] = REVERSI_BLACK
+        board[reversiIndex(5, 6)] = REVERSI_BLACK
+        board[reversiIndex(5, 7)] = REVERSI_WHITE
+        assertEquals(2, reversiLegalMoves(board, REVERSI_WHITE).size)
+        assertEquals(reversiIndex(3, 1), reversiChooseAiMove(board, ReversiDifficulty.BEGINNER))
+    }
+
+    @Test
     fun flipsIfMove_outOfRangeIndexIsNotLegal() {
         val board = reversiInitialBoard()
         assertEquals(0, reversiFlipsIfMove(board, -1, REVERSI_BLACK))
