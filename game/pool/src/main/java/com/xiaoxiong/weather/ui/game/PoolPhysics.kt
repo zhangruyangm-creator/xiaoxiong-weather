@@ -25,19 +25,79 @@ object PoolPhysics {
         var railHits: Int = 0,
         var potted: Int = 0,
         var iterations: Int = 0,
-    )
+    ) {
+        /** 清零字段以便复用：热路径（比赛约 1200 步/秒 + AI 推演）不逐步新建。 */
+        fun reset() {
+            ballBallHits = 0
+            railHits = 0
+            potted = 0
+            iterations = 0
+        }
+    }
 
     /** 一次碰撞的形态。 */
     private enum class HitType { BALL_BALL, RAIL }
 
-    private data class Hit(
-        val time: Float,
-        val type: HitType,
-        val a: Int,
-        val b: Int,
-        val nx: Float,
-        val ny: Float,
-    )
+    /**
+     * TOI 命中的可复用 holder：每步最多 [PoolConfig.MAX_TOI_ITERATIONS] 次迭代、
+     * 每次迭代可能多次刷新最早命中，改为 reset 字段而不是逐步装箱。
+     */
+    private class Hit {
+        var time = 0f
+        var type = HitType.BALL_BALL
+        var a = -1
+        var b = -1
+        var nx = 0f
+        var ny = 0f
+
+        fun set(
+            time: Float,
+            type: HitType,
+            a: Int,
+            b: Int,
+            nx: Float,
+            ny: Float,
+        ) {
+            this.time = time
+            this.type = type
+            this.a = a
+            this.b = b
+            this.nx = nx
+            this.ny = ny
+        }
+    }
+
+    /** 库边扫掠命中的可复用标量 holder（time/normal），替代 Triple 装箱。 */
+    private class RailHit {
+        var t = 0f
+        var nx = 0f
+        var ny = 0f
+
+        fun set(
+            t: Float,
+            nx: Float,
+            ny: Float,
+        ) {
+            this.t = t
+            this.nx = nx
+            this.ny = ny
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 热路径复用 scratch：仅在单次 step / findEarliestHit / sweptCircleSegment 调用
+    // 内读写，调用方立即消费字段、不跨调用持有；物理只在游戏主线程（单测顺序执行）
+    // 推进，listener 不回调 step，无并发与重入，无需加锁。
+    // ---------------------------------------------------------------------
+    private val toiHit = Hit()
+    private val railHitOut = RailHit()
+    private val endpointHitOut = RailHit()
+
+    /** 跳球标记数组：按球数增长重建（缩小不换）；!onTable 的下标读取前先被 onTable 判断短路。 */
+    private var airborneFlags = BooleanArray(0)
+
+    /** [firstRailHit] 的扫掠探针：radius 是构造期 val，半径变化（实际恒为 BALL_RADIUS）时才重建。 */
+    private var railProbe: PoolBall? = null
 
     // ---------------------------------------------------------------------
     // 对外接口
@@ -55,14 +115,20 @@ object PoolPhysics {
         fun onPocket(ball: PoolBall) {}
     }
 
-    /** 推进一个固定步长。返回本步事件统计。 */
+    /**
+     * 推进一个固定步长。返回本步事件统计。
+     *
+     * [stats] 进入时清零复用；缺省逐步新建以保持旧调用语义。比赛 / AI 推演等
+     * 热路径应传入复用实例，避免每步分配。
+     */
     fun step(
         balls: List<PoolBall>,
         table: PoolTable,
         dt: Float = PoolConfig.SIM_DT,
         listener: Listener? = null,
+        stats: StepStats = StepStats(),
     ): StepStats {
-        val stats = StepStats()
+        stats.reset()
         // 速度钳制：保证单步位移远小于半径，配合 TOI 双重防穿模
         for (ball in balls) {
             if (ball.onTable) clampSpeed(ball)
@@ -76,7 +142,11 @@ object PoolPhysics {
             if (ball.onTable && !ball.airborne && ball.isMoving()) applyClothFriction(ball, dt)
         }
         // 竖直方向：跳球抛物线，落地清零（并给一个小的前滚修正）
-        val airborneThisStep = BooleanArray(balls.size)
+        var airborneThisStep = airborneFlags
+        if (airborneThisStep.size < balls.size) {
+            airborneThisStep = BooleanArray(balls.size)
+            airborneFlags = airborneThisStep
+        }
         for (i in balls.indices) {
             val ball = balls[i]
             if (!ball.onTable) continue
@@ -188,11 +258,13 @@ object PoolPhysics {
         onPocketed: ((PoolBall) -> Unit)? = null,
     ): StepStats {
         val total = StepStats()
+        // 逐步复用同一 scratch（step 进入时清零）：长推演不再逐步分配 StepStats
+        val stepScratch = StepStats()
         var elapsed = 0f
         val limit = (maxSeconds / PoolConfig.SIM_DT).toInt()
         var steps = 0
         while (elapsed < maxSeconds && steps < limit && !settled(balls)) {
-            val s = step(balls, table)
+            val s = step(balls, table, stats = stepScratch)
             total.ballBallHits += s.ballBallHits
             total.railHits += s.railHits
             total.potted += s.potted
@@ -352,7 +424,8 @@ object PoolPhysics {
         table: PoolTable,
         dt: Float,
     ): Hit? {
-        var best: Hit? = null
+        val best = toiHit
+        var found = false
         // 球-球：腾空高于球半径的球既不撞人也不被撞
         for (i in balls.indices) {
             val a = balls[i]
@@ -361,11 +434,12 @@ object PoolPhysics {
                 val b = balls[j]
                 if (!b.onTable || b.z > b.radius) continue
                 val t = ballBallToi(a, b, dt) ?: continue
-                if (best == null || t < best.time) {
+                if (!found || t < best.time) {
                     val nx = b.x - a.x
                     val ny = b.y - a.y
                     val d = hypot(nx, ny).coerceAtLeast(1e-6f)
-                    best = Hit(t, HitType.BALL_BALL, i, j, nx / d, ny / d)
+                    best.set(t, HitType.BALL_BALL, i, j, nx / d, ny / d)
+                    found = true
                 }
             }
         }
@@ -374,15 +448,15 @@ object PoolPhysics {
             val ball = balls[i]
             if (!ball.onTable || ball.z > ball.radius) continue
             for (rail in table.rails) {
-                val hit = sweptCircleSegment(ball, rail, dt) ?: continue
-                if (best == null || hit.first < best.time) {
-                    best = Hit(hit.first, HitType.RAIL, i, -1, hit.second, hit.third)
+                if (!sweptCircleSegment(ball, rail, dt, railHitOut)) continue
+                if (!found || railHitOut.t < best.time) {
+                    best.set(railHitOut.t, HitType.RAIL, i, -1, railHitOut.nx, railHitOut.ny)
+                    found = true
                 }
             }
         }
         // 忽略近似为 0 的接触（避免原地反复解算死循环）
-        if (best != null && best.time < 1e-6f) return best
-        return best
+        return if (found) best else null
     }
 
     private fun ballBallToi(
@@ -409,12 +483,13 @@ object PoolPhysics {
         return if (t in 0f..dt) t else null
     }
 
-    /** 扫掠圆 vs 线段：返回 (time, normalX, normalY)，法线由线段指向球心。 */
+    /** 扫掠圆 vs 线段：命中则把 (time, normalX, normalY) 写入 [out] 并返回 true，法线由线段指向球心。 */
     private fun sweptCircleSegment(
         ball: PoolBall,
         rail: PoolRail,
         dt: Float,
-    ): Triple<Float, Float, Float>? {
+        out: RailHit,
+    ): Boolean {
         val ax = rail.x1
         val ay = rail.y1
         val dx = rail.x2 - rail.x1
@@ -471,11 +546,16 @@ object PoolPhysics {
             }
         }
         // 端点（球心到端点的距离 = r）
-        considerEndpoint(ball, ax, ay, dt)?.let { consider(it.first, it.second, it.third) }
-        considerEndpoint(ball, rail.x2, rail.y2, dt)?.let { consider(it.first, it.second, it.third) }
+        if (considerEndpoint(ball, ax, ay, dt, endpointHitOut)) {
+            consider(endpointHitOut.t, endpointHitOut.nx, endpointHitOut.ny)
+        }
+        if (considerEndpoint(ball, rail.x2, rail.y2, dt, endpointHitOut)) {
+            consider(endpointHitOut.t, endpointHitOut.nx, endpointHitOut.ny)
+        }
 
-        if (bestT == Float.MAX_VALUE) return null
-        return Triple(bestT, bestNx, bestNy)
+        if (bestT == Float.MAX_VALUE) return false
+        out.set(bestT, bestNx, bestNy)
+        return true
     }
 
     private fun considerEndpoint(
@@ -483,18 +563,19 @@ object PoolPhysics {
         ex: Float,
         ey: Float,
         dt: Float,
-    ): Triple<Float, Float, Float>? {
+        out: RailHit,
+    ): Boolean {
         val px = ball.x - ex
         val py = ball.y - ey
         val vx = ball.vx
         val vy = ball.vy
         val r = ball.radius
         val a = vx * vx + vy * vy
-        if (a < 1e-9f) return null
+        if (a < 1e-9f) return false
         val b = 2f * (px * vx + py * vy)
         val c = px * px + py * py - r * r
         val disc = b * b - 4f * a * c
-        if (disc < 0f) return null
+        if (disc < 0f) return false
         val t1 = (-b - sqrt(disc)) / (2f * a)
         val t2 = (-b + sqrt(disc)) / (2f * a)
         val t =
@@ -503,12 +584,13 @@ object PoolPhysics {
             } else if (t2 in 0f..dt) {
                 t2
             } else {
-                return null
+                return false
             }
         val qx = ball.x + vx * t - ex
         val qy = ball.y + vy * t - ey
         val d = hypot(qx, qy).coerceAtLeast(1e-6f)
-        return Triple(t, qx / d, qy / d)
+        out.set(t, qx / d, qy / d)
+        return true
     }
 
     /**
@@ -526,11 +608,24 @@ object PoolPhysics {
         table: PoolTable,
         maxDistance: Float,
     ): Triple<Float, Float, Float>? {
-        val probe = PoolBall(0, PoolBallKind.CUE, x, y, vx, vy, radius = radius)
+        // 探针复用（瞄准预测每帧调用）：sweptCircleSegment 只读 x/y/vx/vy/radius，
+        // 重置这四项即可；radius 是构造期 val，半径变化时才重建实例。
+        var probe = railProbe
+        if (probe == null || probe.radius != radius) {
+            probe = PoolBall(0, PoolBallKind.CUE, x, y, vx, vy, radius = radius)
+            railProbe = probe
+        } else {
+            probe.x = x
+            probe.y = y
+            probe.vx = vx
+            probe.vy = vy
+        }
         var best: Triple<Float, Float, Float>? = null
         for (rail in table.rails) {
-            val hit = sweptCircleSegment(probe, rail, maxDistance) ?: continue
-            if (best == null || hit.first < best.first) best = hit
+            if (!sweptCircleSegment(probe, rail, maxDistance, railHitOut)) continue
+            if (best == null || railHitOut.t < best.first) {
+                best = Triple(railHitOut.t, railHitOut.nx, railHitOut.ny)
+            }
         }
         return best
     }

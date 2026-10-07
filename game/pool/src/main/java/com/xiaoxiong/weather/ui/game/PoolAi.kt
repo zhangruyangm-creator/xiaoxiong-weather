@@ -474,6 +474,13 @@ object PoolAi {
      *
      * [spinX]/[spinY] 与实际出杆 [PoolGame.applyShotToCue] 一致（含偏杆 squirt），
      * 保证「推演不落袋」等于「实打不落袋」。
+     *
+     * 分配优化：克隆桌用 [simBufferA]/[simBufferB] 双缓冲 copy-in（不再逐球 new），
+     * listener 与 step 统计复用。[SimResult.balls] 引用其中一块缓冲，**只保证读到
+     * 下一次 [simulate] 调用之前**（隔一次调用即被覆写）——现有调用方都是在下一次
+     * 推演前立即消费走位分，缓存进 simResults 的只读标量字段，不读 balls。
+     * 线程模型：plan/simulate 只在游戏主线程（[PoolGame.tick] → aiTakeTurn）与
+     * 单测顺序执行，无嵌套 simulate，故对象级缓冲安全。
      */
     internal fun simulate(
         balls: List<PoolBall>,
@@ -486,8 +493,10 @@ object PoolAi {
         spinX: Float = 0f,
         spinY: Float = 0f,
     ): SimResult {
-        val clones = balls.map { cloneBall(it) }
-        val cloneCue = clones.firstOrNull { it.kind == PoolBallKind.CUE } ?: return SimResult(false, false, 0f, 0f, null, balls)
+        // 无白球：返回原始球桌（旧语义），不做 copy-in
+        if (balls.none { it.kind == PoolBallKind.CUE }) return SimResult(false, false, 0f, 0f, null, balls)
+        val clones = acquireSimBuffer(balls)
+        val cloneCue = clones.first { it.kind == PoolBallKind.CUE }
         val speed = simulationSpeed(power)
         // 侧旋「偏杆」：与 PoolGame.applyShotToCue 相同的出杆方向修正
         val squirt = (-spinX) * PoolMath.radians(0.85f) * (0.35f + 0.65f * power)
@@ -507,27 +516,7 @@ object PoolAi {
             }
         }
         cloneCue.wz = spinX * (12f * power + 4f)
-        var firstContactId: Int? = null
-        var railAfterContact = false
-        val listener =
-            object : PoolPhysics.Listener {
-                override fun onBallBall(
-                    a: PoolBall,
-                    b: PoolBall,
-                ) {
-                    if (firstContactId == null && (a.kind == PoolBallKind.CUE || b.kind == PoolBallKind.CUE)) {
-                        firstContactId = if (a.kind == PoolBallKind.CUE) b.id else a.id
-                    }
-                }
-
-                override fun onRail(ball: PoolBall) {
-                    if (firstContactId != null) railAfterContact = true
-                }
-
-                override fun onPocket(ball: PoolBall) {
-                    if (firstContactId != null && ball.kind != PoolBallKind.CUE) railAfterContact = true
-                }
-            }
+        simListener.reset()
         var steps = 0
         var truncated = false
         var budgetExhausted = false
@@ -537,7 +526,7 @@ object PoolAi {
                 budgetExhausted = true
                 break
             }
-            PoolPhysics.step(clones, table, SIM_DT, listener)
+            PoolPhysics.step(clones, table, SIM_DT, simListener, simStepStats)
             steps++
         }
         if (!truncated && steps >= SIM_MAX_STEPS && !PoolPhysics.settled(clones)) truncated = true
@@ -547,12 +536,110 @@ object PoolAi {
             cueScratched = cloneCue.potted,
             cueX = cloneCue.x,
             cueY = cloneCue.y,
-            firstContactId = firstContactId,
+            firstContactId = simListener.firstContactId,
             balls = clones,
             truncated = truncated,
             budgetExhausted = budgetExhausted,
-            railAfterContact = railAfterContact,
+            railAfterContact = simListener.railAfterContact,
         )
+    }
+
+    // ---------------------------------------------------------------------
+    // 推演缓冲：双缓冲球桌 + 可复用 listener / step 统计（见 simulate 文档）
+    // ---------------------------------------------------------------------
+
+    /** 推演克隆桌双缓冲：交替使用，上一次 [simulate] 的 [SimResult.balls] 在下一次推演期间仍可读。 */
+    private val simBufferA = ArrayList<PoolBall>(16)
+    private val simBufferB = ArrayList<PoolBall>(16)
+    private var simBufferUseA = false
+
+    /** 推演事件采集：字段在每次 [simulate] 开始时 [reset]。 */
+    private val simListener = SimListener()
+
+    /** 传给 [PoolPhysics.step] 的复用统计（返回值不消费，仅为避免每步分配）。 */
+    private val simStepStats = PoolPhysics.StepStats()
+
+    private class SimListener : PoolPhysics.Listener {
+        var firstContactId: Int? = null
+        var railAfterContact = false
+
+        fun reset() {
+            firstContactId = null
+            railAfterContact = false
+        }
+
+        override fun onBallBall(
+            a: PoolBall,
+            b: PoolBall,
+        ) {
+            if (firstContactId == null && (a.kind == PoolBallKind.CUE || b.kind == PoolBallKind.CUE)) {
+                firstContactId = if (a.kind == PoolBallKind.CUE) b.id else a.id
+            }
+        }
+
+        override fun onRail(ball: PoolBall) {
+            if (firstContactId != null) railAfterContact = true
+        }
+
+        override fun onPocket(ball: PoolBall) {
+            if (firstContactId != null && ball.kind != PoolBallKind.CUE) railAfterContact = true
+        }
+    }
+
+    /** 取一块缓冲并把 [balls] copy-in；球数或槽位身份（id/kind/radius 为构造期 val）变化时重建。 */
+    private fun acquireSimBuffer(balls: List<PoolBall>): List<PoolBall> {
+        simBufferUseA = !simBufferUseA
+        val buffer = if (simBufferUseA) simBufferA else simBufferB
+        var reusable = buffer.size == balls.size
+        if (reusable) {
+            for (i in balls.indices) {
+                val d = buffer[i]
+                val s = balls[i]
+                if (d.id != s.id || d.kind != s.kind || d.radius != s.radius) {
+                    reusable = false
+                    break
+                }
+            }
+        }
+        if (!reusable) {
+            buffer.clear()
+            for (s in balls) {
+                buffer.add(PoolBall(s.id, s.kind, 0f, 0f, radius = s.radius))
+            }
+        }
+        for (i in balls.indices) {
+            copyBallState(buffer[i], balls[i])
+        }
+        return buffer
+    }
+
+    /**
+     * 把 [src] 的可变状态拷入 [dst]（id/kind/radius 由槽位匹配保证一致）。
+     * curve/z/vz 恒置 0：与旧 cloneBall「新建 PoolBall」的默认语义完全一致
+     * （AI 从静止台面规划，不继承腾空/弧线中间态）。
+     */
+    private fun copyBallState(
+        dst: PoolBall,
+        src: PoolBall,
+    ) {
+        dst.x = src.x
+        dst.y = src.y
+        dst.vx = src.vx
+        dst.vy = src.vy
+        dst.wx = src.wx
+        dst.wy = src.wy
+        dst.wz = src.wz
+        dst.qw = src.qw
+        dst.qx = src.qx
+        dst.qy = src.qy
+        dst.qz = src.qz
+        dst.onTable = src.onTable
+        dst.potted = src.potted
+        dst.pocketIndex = src.pocketIndex
+        dst.pocketAnim = src.pocketAnim
+        dst.curve = 0f
+        dst.z = 0f
+        dst.vz = 0f
     }
 
     /**
@@ -586,18 +673,6 @@ object PoolAi {
 
     /** 推演预算是否已触及留给安全球兜底的保留额度（[SAFETY_FALLBACK_RESERVE]）。 */
     private fun SimBudget.reserveReached(): Boolean = used + SAFETY_FALLBACK_RESERVE >= maxSteps
-
-    private fun cloneBall(b: PoolBall): PoolBall =
-        PoolBall(b.id, b.kind, b.x, b.y, b.vx, b.vy, b.wx, b.wy, b.wz, b.radius).also {
-            it.qw = b.qw
-            it.qx = b.qx
-            it.qy = b.qy
-            it.qz = b.qz
-            it.onTable = b.onTable
-            it.potted = b.potted
-            it.pocketIndex = b.pocketIndex
-            it.pocketAnim = b.pocketAnim
-        }
 
     /**
      * 白球停点后的「下一杆可打性」粗略分：对当前击球方的合法目标，

@@ -211,6 +211,9 @@ class PoolGame {
     private var isBreak = true
     private var shooterClearedBefore = false
 
+    /** 物理步统计的复用实例（step 进入时清零；返回值不消费，传入仅为避免每步分配）。 */
+    private val physicsStats = PoolPhysics.StepStats()
+
     /** 本场累计进球数（不含白球）。 */
     private var potsThisMatch = 0
 
@@ -779,7 +782,7 @@ class PoolGame {
         accumulator += dt
         var steps = 0
         while (accumulator >= PoolConfig.SIM_DT && steps < 60) {
-            PoolPhysics.step(balls, table, PoolConfig.SIM_DT, listener)
+            PoolPhysics.step(balls, table, PoolConfig.SIM_DT, listener, physicsStats)
             accumulator -= PoolConfig.SIM_DT
             steps++
             if (PoolPhysics.settled(balls)) break
@@ -1079,7 +1082,7 @@ class PoolGame {
         replayAccumulator += dt
         var steps = 0
         while (replayAccumulator >= PoolConfig.SIM_DT && steps < 60) {
-            PoolPhysics.step(balls, table, PoolConfig.SIM_DT, listener)
+            PoolPhysics.step(balls, table, PoolConfig.SIM_DT, listener, physicsStats)
             replayAccumulator -= PoolConfig.SIM_DT
             steps++
             if (PoolPhysics.settled(balls)) break
