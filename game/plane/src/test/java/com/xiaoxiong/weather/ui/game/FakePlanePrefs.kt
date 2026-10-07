@@ -2,42 +2,70 @@ package com.xiaoxiong.weather.ui.game
 
 import android.content.SharedPreferences
 
-/** 覆盖 PlaneGame / 设置读写用到的 SharedPreferences 子集（String / Int / remove / apply）。 */
+/**
+ * 覆盖 PlaneGame / 设置读写用到的 SharedPreferences 子集（String / Int / Long / remove / apply）。
+ * 读取类型与存储类型不符时抛 ClassCastException（与真机 SharedPreferences 行为一致），
+ * 否则最高分 Int→Long 迁移这类容错路径在测试里永远走不到。
+ */
 internal class FakePlanePrefs : SharedPreferences {
     private val values = mutableMapOf<String, Any>()
 
     override fun getAll(): MutableMap<String, *> = values.toMutableMap()
 
+    private fun typeError(
+        op: String,
+        key: String?,
+        value: Any,
+    ): ClassCastException = ClassCastException("$op($key): 实际存储类型为 ${value::class.java.simpleName}")
+
     override fun getString(
         key: String?,
         defValue: String?,
-    ): String? = values[key] as? String ?: defValue
+    ): String? {
+        val value = values[key] ?: return defValue
+        return value as? String ?: throw typeError("getString", key, value)
+    }
 
     @Suppress("UNCHECKED_CAST")
     override fun getStringSet(
         key: String?,
         defValues: MutableSet<String>?,
-    ): MutableSet<String>? = (values[key] as? MutableSet<String>)?.toMutableSet() ?: defValues
+    ): MutableSet<String>? {
+        val value = values[key] ?: return defValues
+        return (value as? MutableSet<String>)?.toMutableSet() ?: throw typeError("getStringSet", key, value)
+    }
 
     override fun getInt(
         key: String?,
         defValue: Int,
-    ): Int = values[key] as? Int ?: defValue
+    ): Int {
+        val value = values[key] ?: return defValue
+        return value as? Int ?: throw typeError("getInt", key, value)
+    }
 
     override fun getLong(
         key: String?,
         defValue: Long,
-    ): Long = values[key] as? Long ?: defValue
+    ): Long {
+        val value = values[key] ?: return defValue
+        return value as? Long ?: throw typeError("getLong", key, value)
+    }
 
     override fun getFloat(
         key: String?,
         defValue: Float,
-    ): Float = values[key] as? Float ?: defValue
+    ): Float {
+        val value = values[key] ?: return defValue
+        return value as? Float ?: throw typeError("getFloat", key, value)
+    }
 
     override fun getBoolean(
         key: String?,
         defValue: Boolean,
-    ): Boolean = values[key] as? Boolean ?: defValue
+    ): Boolean {
+        val value = values[key] ?: return defValue
+        return value as? Boolean ?: throw typeError("getBoolean", key, value)
+    }
 
     override fun contains(key: String?): Boolean = key != null && values.containsKey(key)
 

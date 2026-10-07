@@ -278,6 +278,51 @@ class PlaneSnapshotTest {
     }
 
     @Test
+    fun saveRestore_roundTripsBoss2_andLongScore() {
+        val prefs = FakePlanePrefs()
+        val source = newGame()
+        source.startGame(seed = 88L, startWave = PLANE_BOSS_EVERY * 2)
+        // 只验证快照往返，不测生存：强制无敌避免 SETTLED 清档
+        source.player.invulnTicks = 99999
+        source.advanceTicks(PlaneConfig.WAVE_INTRO_TICKS + PlaneConfig.BOSS_WARNING_TICKS)
+        source.advanceTicks(150)
+        val boss = source.enemies.first { it.isBoss }
+        assertEquals("第 10 波应为空中母舰", PlaneEnemyType.BOSS2, boss.type)
+        // 打入阶段 1，并构造超 Int 上限的分数：验证 enemy type 按 name、分数按 Long 的往返
+        boss.hp = boss.maxHp / 2
+        boss.bossPhase = 1
+        source.score = 3_000_000_000L
+        source.saveSnapshot(prefs)
+
+        val payload = prefs.stringOr(key)
+        assertNotNull(payload)
+        assertTrue(
+            "stats 行应写入 Long 分数: $payload",
+            payload!!.lineSequence().any { it.startsWith("stats=3000000000,") },
+        )
+
+        val restored = newGame()
+        assertTrue(restored.restoreSnapshot(prefs))
+        assertEquals(3_000_000_000L, restored.score)
+        val restoredBoss = restored.enemies.first { it.isBoss }
+        assertEquals(PlaneEnemyType.BOSS2, restoredBoss.type)
+        assertEquals(1, restoredBoss.bossPhase)
+        assertEquals(boss.hp, restoredBoss.hp)
+        assertTrue(restored.bossActive)
+
+        // 恢复后确定性续玩一致（两侧统一无敌，避免清洗后的 invuln 上限差异导致分叉）
+        source.player.invulnTicks = 99999
+        restored.player.invulnTicks = 99999
+        source.advanceTicks(300)
+        restored.resume()
+        restored.advanceTicks(300)
+        assertEquals(source.score, restored.score)
+        assertEquals(source.waveIndex, restored.waveIndex)
+        assertEquals(source.enemies.size, restored.enemies.size)
+        assertEquals(source.enemyBullets.size, restored.enemyBullets.size)
+    }
+
+    @Test
     fun restoreSnapshot_empty_returnsFalse() {
         assertFalse(newGame().restoreSnapshot(FakePlanePrefs()))
     }

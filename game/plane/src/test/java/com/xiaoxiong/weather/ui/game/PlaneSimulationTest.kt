@@ -90,6 +90,7 @@ class PlaneSimulationTest {
         val bot = AimBot()
         var ticks = 0
         var bossDowns = 0
+        var boss2Downs = 0
         var peakEnemies = 0
         var peakBullets = 0
         var peakEffects = 0
@@ -98,7 +99,11 @@ class PlaneSimulationTest {
             bot.step(game)
             game.advanceTicks(1)
             ticks++
-            if (game.consumeEvents().bossDown) bossDowns++
+            if (game.consumeEvents().bossDown) {
+                bossDowns++
+                // Boss 在所属波次内被击破：偶数轮（第 10/20/30… 波）即空中母舰
+                if ((game.waveIndex / PLANE_BOSS_EVERY) % 2 == 0) boss2Downs++
+            }
             peakEnemies = maxOf(peakEnemies, game.enemies.size)
             peakBullets = maxOf(peakBullets, game.enemyBullets.size)
             peakEffects = maxOf(peakEffects, game.effects.size)
@@ -106,17 +111,22 @@ class PlaneSimulationTest {
         }
         assertTrue("无尽模式必须能推进到第 50 波（实际 ${game.waveIndex}，ticks=$ticks）", game.waveIndex >= 50)
         assertTrue("沿途应击破多个 Boss 循环（实际 $bossDowns）", bossDowns >= 8)
+        assertTrue("第 10/20/30/40 波的空中母舰应被击破（实际 $boss2Downs）", boss2Downs >= 4)
         assertTrue("敌机峰值应有界（实际 $peakEnemies）", peakEnemies <= 56)
-        assertTrue("敌弹峰值应有界（实际 $peakBullets）", peakBullets <= 200)
+        assertTrue("敌弹峰值不得突破硬上限（实际 $peakBullets）", peakBullets <= PlaneConfig.MAX_ENEMY_BULLETS)
         assertTrue("特效应受 MAX_EFFECTS 限制（实际 $peakEffects）", peakEffects <= PlaneConfig.MAX_EFFECTS)
         assertTrue("道具峰值应有界（实际 $peakPowerUps）", peakPowerUps <= 64)
         assertTrue(
             "最高难度最高波次 Boss HP 不得超过快照清洗上限",
             PlaneConfig.enemySpec(PlaneEnemyType.BOSS, PlaneDifficulty.CHALLENGE, PLANE_MAX_WAVE).hp <= PlaneConfig.MAX_ENEMY_HP,
         )
+        assertTrue(
+            "最高难度最高波次 BOSS2 HP 不得超过快照清洗上限",
+            PlaneConfig.enemySpec(PlaneEnemyType.BOSS2, PlaneDifficulty.CHALLENGE, PLANE_MAX_WAVE).hp <= PlaneConfig.MAX_ENEMY_HP,
+        )
         assertTrue("玩家状态保持有限", game.player.x.isFinite() && game.player.y.isFinite())
         println(
-            "plane-sim | wave50 | ticks=$ticks | bossDowns=$bossDowns | peakEnemies=$peakEnemies | " +
+            "plane-sim | wave50 | ticks=$ticks | bossDowns=$bossDowns | boss2Downs=$boss2Downs | peakEnemies=$peakEnemies | " +
                 "peakBullets=$peakBullets | peakEffects=$peakEffects | peakPowerUps=$peakPowerUps | kills=${game.kills}",
         )
     }
@@ -124,7 +134,7 @@ class PlaneSimulationTest {
     @Test
     fun longDodgeRun_keepsEntityCountsBounded() {
         val report = runDodge(PlaneDifficulty.CHALLENGE, seed = 2L, maxTicks = 30 * 60 * 60)
-        assertTrue("敌弹峰值应有界（实测 ${report.peakBullets}）", report.peakBullets <= 200)
+        assertTrue("敌弹峰值不得突破硬上限（实测 ${report.peakBullets}）", report.peakBullets <= PlaneConfig.MAX_ENEMY_BULLETS)
         assertTrue("敌机峰值应有界（实测 ${report.peakEnemies}）", report.peakEnemies <= 40)
         assertTrue(
             "特效应被 MAX_EFFECTS 限制（实测 ${report.peakEffects} / ${PlaneConfig.MAX_EFFECTS}）",
@@ -170,7 +180,7 @@ class PlaneSimulationTest {
             assertTrue("玩家子弹坐标必须有限", game.playerBullets.all { it.x.isFinite() && it.y.isFinite() })
             assertTrue("敌弹坐标必须有限", game.enemyBullets.all { it.x.isFinite() && it.y.isFinite() })
             assertTrue("特效应有上限", game.effects.size <= PlaneConfig.MAX_EFFECTS + 8)
-            assertTrue("敌弹应有界（实测 ${game.enemyBullets.size}）", game.enemyBullets.size <= 300)
+            assertTrue("敌弹不得突破硬上限（实测 ${game.enemyBullets.size}）", game.enemyBullets.size <= PlaneConfig.MAX_ENEMY_BULLETS)
             assertTrue("敌机应有界（实测 ${game.enemies.size}）", game.enemies.size <= 64)
         }
         assertTrue("模糊测试期间应至少经历一次结算重开", restarts >= 1)
@@ -353,7 +363,7 @@ class PlaneSimulationTest {
                 peakBullets = maxOf(peakBullets, bot.enemyBullets.size)
             }
             val grunt = PlaneConfig.enemySpec(PlaneEnemyType.GRUNT, PlaneDifficulty.STANDARD, wave)
-            val boss = PlaneConfig.enemySpec(PlaneEnemyType.BOSS, PlaneDifficulty.STANDARD, wave)
+            val boss = PlaneConfig.enemySpec(PlaneConfig.bossTypeForWave(wave), PlaneDifficulty.STANDARD, wave)
             println(
                 "plane-sim | $wave | ${grunt.hp} | ${boss.hp} | " +
                     "${"%.3f".format(PlaneConfig.waveSpeedMul(wave))} | " +

@@ -6,7 +6,11 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -264,6 +268,140 @@ class PlaneLogicTest {
         assertEquals("半周期后反向（对称）", -PlaneLogic.BOSS_SWEEP_SPEED, vxHalf, 5e-2f)
     }
 
+    // ---------------------------------------------------------------------
+    // 空中母舰 BOSS2
+    // ---------------------------------------------------------------------
+
+    private fun boss2(
+        x: Float = 50f,
+        y: Float = PlaneLogic.BOSS2_HOLD_Y,
+        phase: Int = 0,
+    ): PlaneEnemy =
+        enemy(PlaneEnemyType.BOSS2, x = x, y = y).also {
+            it.hp = 140
+            it.maxHp = 140
+            it.bossPhase = phase
+        }
+
+    @Test
+    fun boss2_baseSpec_matchesDesign() {
+        val def = PlaneEnemyType.BOSS2
+        assertEquals(140, def.baseHp)
+        assertEquals(16f, def.baseSpeed, 1e-4f)
+        assertEquals(3500, def.baseScore)
+        assertEquals(10f, def.baseRadius, 1e-4f)
+        assertEquals(100, def.baseFireIntervalTicks)
+        assertEquals(54f, def.baseBulletSpeed, 1e-4f)
+        assertTrue("BOSS2 必须享有 Boss 豁免（剔除 / 血条 / 撞击）", def.isBoss)
+        assertTrue("BOSS2 比主力舰更耐打", def.baseHp > PlaneEnemyType.BOSS.baseHp)
+        assertTrue("BOSS2 比主力舰更慢", def.baseSpeed < PlaneEnemyType.BOSS.baseSpeed)
+    }
+
+    @Test
+    fun boss2BulletSpecs_phaseCounts() {
+        assertEquals(5, PlaneLogic.bossBulletSpecs(boss2(phase = 0), 50f, 150f, 54f, 0f).size)
+        assertEquals(10, PlaneLogic.bossBulletSpecs(boss2(phase = 1), 50f, 150f, 54f, 0f).size)
+        assertEquals(19, PlaneLogic.bossBulletSpecs(boss2(phase = 2), 50f, 150f, 54f, 0f).size)
+    }
+
+    @Test
+    fun boss2BulletSpecs_phaseOne_crossFansStraddlePlayer() {
+        val boss = boss2(phase = 1)
+        val specs = PlaneLogic.bossBulletSpecs(boss, 50f, 150f, 54f, 0f)
+        assertEquals(10, specs.size)
+        val trueAim = atan2(150f - boss.y, 50f - boss.x)
+        // 第一组扇（0..2）中发瞄准玩家 −0.18 弧度，第二组扇（3..5）中发 +0.18 弧度
+        assertEquals(trueAim - 0.18f, atan2(specs[1].vy, specs[1].vx), 1e-3f)
+        assertEquals(trueAim + 0.18f, atan2(specs[4].vy, specs[4].vx), 1e-3f)
+        // 两组交叉扇弹速一致
+        for (i in 0..5) {
+            assertEquals(54f, hypot(specs[i].vx, specs[i].vy), 1e-3f)
+        }
+        // 末尾 4 发垂直下扫：全部向下且左右对称
+        val down = specs.subList(6, 10)
+        for (spec in down) {
+            assertTrue("下扫弹必须向下", spec.vy > 0f)
+            assertEquals(54f, hypot(spec.vx, spec.vy), 1e-3f)
+        }
+        assertEquals(down[0].vx, -down[3].vx, 1e-4f)
+        assertEquals(down[1].vx, -down[2].vx, 1e-4f)
+        assertEquals(down[0].vy, down[3].vy, 1e-4f)
+        for (spec in specs) {
+            assertEquals(PlaneConfig.BOSS_BULLET_RADIUS, spec.radius, 1e-4f)
+        }
+    }
+
+    @Test
+    fun boss2BulletSpecs_phaseTwo_ringsCounterRotate() {
+        val boss = boss2(phase = 2)
+        val early = PlaneLogic.bossBulletSpecs(boss, 50f, 150f, 54f, 0.5f)
+        val late = PlaneLogic.bossBulletSpecs(boss, 50f, 150f, 54f, 1.0f)
+        assertEquals(19, early.size)
+        // 正环（0..7）随 spin 正向旋转；反环（8..15）以 1.3 倍速率反向旋转
+        assertEquals(0.5f, atan2(early[0].vy, early[0].vx), 1e-3f)
+        assertEquals(1.0f, atan2(late[0].vy, late[0].vx), 1e-3f)
+        assertEquals(-0.65f, atan2(early[8].vy, early[8].vx), 1e-3f)
+        assertEquals(-1.3f, atan2(late[8].vy, late[8].vx), 1e-3f)
+        // 双环弹速均为弹速 ×0.85
+        for (i in 0..15) {
+            assertEquals(54f * 0.85f, hypot(early[i].vx, early[i].vy), 1e-3f)
+        }
+        // 末尾 3 发瞄准扇补枪
+        val aim = atan2(150f - boss.y, 50f - boss.x)
+        assertEquals(aim, atan2(early[17].vy, early[17].vx), 1e-3f)
+        assertEquals(54f, hypot(early[17].vx, early[17].vy), 1e-3f)
+        for (spec in early) {
+            assertEquals(PlaneConfig.BOSS_BULLET_RADIUS, spec.radius, 1e-4f)
+        }
+    }
+
+    @Test
+    fun boss2_velocity_descendsThenDriftsSlowlyAndBobsBounded() {
+        val spawn = boss2(y = -8f)
+        val (vx0, vy0) = PlaneLogic.enemyVelocity(spawn, 50f, 180f, 1f)
+        assertEquals("出生瞬间横向速度为 0（sin 起相）", 0f, vx0, 1e-4f)
+        assertEquals("下降段垂直速度≈基础速度（叠加 ±bob）", 16f, vy0, PlaneLogic.BOSS2_BOB_AMP * PlaneLogic.BOSS2_BOB_OMEGA + 1e-3f)
+
+        // 数值积分 5 分钟（18000 tick）：横向慢漂有界，垂直浮动围绕停靠线 ±BOSS2_BOB_AMP
+        var x = 50f
+        var y = -8f
+        var minX = Float.MAX_VALUE
+        var maxX = -Float.MAX_VALUE
+        var minY = Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
+        var maxAbsVx = 0f
+        var held = false
+        for (t in 0 until 18000) {
+            val e = boss2().also { it.x = x; it.y = y; it.ageTicks = t }
+            val (vx, vy) = PlaneLogic.enemyVelocity(e, 50f, 180f, 1f)
+            x += vx / 60f
+            y += vy / 60f
+            if (y >= PlaneLogic.BOSS2_HOLD_Y - 0.01f) held = true
+            if (held) {
+                maxAbsVx = max(maxAbsVx, abs(vx))
+                minX = min(minX, x)
+                maxX = max(maxX, x)
+                minY = min(minY, y)
+                maxY = max(maxY, y)
+            }
+        }
+        assertTrue("BOSS2 漂移速度须明显慢于主力舰横扫", maxAbsVx < PlaneLogic.BOSS_SWEEP_SPEED)
+        assertTrue("sin 漂移只偏向一侧（minX=$minX）", minX >= 50f - 1f)
+        assertTrue(
+            "漂移行程有界（maxX=$maxX ≤ 50 + 2×6/0.75 + 余量）",
+            maxX <= 50f + 2f * PlaneLogic.BOSS2_DRIFT_SPEED / PlaneLogic.BOSS2_DRIFT_OMEGA + 1f,
+        )
+        assertTrue("漂移要肉眼可见（maxX-minX=${maxX - minX}）", maxX - minX > 10f)
+        assertTrue(
+            "垂直浮动围绕停靠线有界（minY=$minY）",
+            minY >= PlaneLogic.BOSS2_HOLD_Y - PlaneLogic.BOSS2_BOB_AMP - 1f,
+        )
+        assertTrue(
+            "垂直浮动围绕停靠线有界（maxY=$maxY）",
+            maxY <= PlaneLogic.BOSS2_HOLD_Y + PlaneLogic.BOSS2_BOB_AMP + 1f,
+        )
+    }
+
     @Test
     fun turretBulletSpecs_includeRectBar() {
         val turret = enemy(PlaneEnemyType.TURRET, x = 30f, y = 32f, targetY = 32f)
@@ -367,13 +505,13 @@ class PlaneLogicTest {
     @Test
     fun killScore_appliesDifficultyAndCombo() {
         val base = 100
-        assertEquals(80, PlaneConfig.killScore(base, PlaneDifficulty.CASUAL, combo = 1))
-        assertEquals(100, PlaneConfig.killScore(base, PlaneDifficulty.STANDARD, combo = 1))
-        assertEquals(150, PlaneConfig.killScore(base, PlaneDifficulty.CHALLENGE, combo = 1))
+        assertEquals(80L, PlaneConfig.killScore(base, PlaneDifficulty.CASUAL, combo = 1))
+        assertEquals(100L, PlaneConfig.killScore(base, PlaneDifficulty.STANDARD, combo = 1))
+        assertEquals(150L, PlaneConfig.killScore(base, PlaneDifficulty.CHALLENGE, combo = 1))
         // 连杀每级 +5，封顶 10 级
-        assertEquals(105, PlaneConfig.killScore(base, PlaneDifficulty.STANDARD, combo = 2))
-        assertEquals(145, PlaneConfig.killScore(base, PlaneDifficulty.STANDARD, combo = 10))
-        assertEquals(150, PlaneConfig.killScore(base, PlaneDifficulty.STANDARD, combo = 30))
+        assertEquals(105L, PlaneConfig.killScore(base, PlaneDifficulty.STANDARD, combo = 2))
+        assertEquals(145L, PlaneConfig.killScore(base, PlaneDifficulty.STANDARD, combo = 10))
+        assertEquals(150L, PlaneConfig.killScore(base, PlaneDifficulty.STANDARD, combo = 30))
     }
 
     // ---------------------------------------------------------------------
@@ -432,6 +570,16 @@ class PlaneLogicTest {
     fun enemySpec_highWave_boundedAndFireIntervalHasHardFloor() {
         val far = PlaneConfig.enemySpec(PlaneEnemyType.BOSS, PlaneDifficulty.CHALLENGE, PLANE_MAX_WAVE)
         assertTrue("Boss 高波次 HP 必须低于快照清洗上限", far.hp <= PlaneConfig.MAX_ENEMY_HP)
+        val farCarrier = PlaneConfig.enemySpec(PlaneEnemyType.BOSS2, PlaneDifficulty.CHALLENGE, PLANE_MAX_WAVE)
+        assertTrue(
+            "BOSS2 高波次 HP（${farCarrier.hp}）必须低于快照清洗上限 ${PlaneConfig.MAX_ENEMY_HP}",
+            farCarrier.hp <= PlaneConfig.MAX_ENEMY_HP,
+        )
+        assertTrue(
+            "BOSS2 开火间隔存在硬下限",
+            PlaneConfig.fireIntervalTicks(PlaneEnemyType.BOSS2, PlaneDifficulty.CHALLENGE, PLANE_MAX_WAVE) >=
+                PlaneConfig.MIN_FIRE_INTERVAL_TICKS,
+        )
         val early = PlaneConfig.fireIntervalTicks(PlaneEnemyType.GRUNT, PlaneDifficulty.CHALLENGE, 1)
         val late = PlaneConfig.fireIntervalTicks(PlaneEnemyType.GRUNT, PlaneDifficulty.CHALLENGE, PLANE_MAX_WAVE)
         assertTrue("高波次开火更密", late <= early)

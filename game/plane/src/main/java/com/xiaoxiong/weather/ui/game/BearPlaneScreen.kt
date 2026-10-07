@@ -71,6 +71,21 @@ internal fun planeStartLivesOf(prefs: SharedPreferences): Int =
 /** 开局命数夹取。 */
 internal fun planeClampStartLives(value: Int): Int = value.coerceIn(PlaneConfig.START_LIVES_MIN, PlaneConfig.START_LIVES_MAX)
 
+/**
+ * 读取最高分（Long）。旧版本以 Int 写入同一 key，直接 getLong 会抛 ClassCastException：
+ * 先按 Long 读，失败回退 getInt 并顺手迁移重写为 Long（下次读取即走新格式）。
+ */
+internal fun planeBestScoreOf(
+    prefs: SharedPreferences,
+    key: String,
+): Long {
+    val asLong = runCatching { prefs.getLong(key, 0L) }
+    if (asLong.isSuccess) return asLong.getOrThrow()
+    val legacy = prefs.intOr(key, 0)
+    runCatching { prefs.edit { putLong(key, legacy.toLong()) } }
+    return legacy.toLong()
+}
+
 private fun planeBestKey(difficulty: PlaneDifficulty): String = PREF_PLANE_BEST_PREFIX + difficulty.id
 
 private fun planeBestWaveKey(difficulty: PlaneDifficulty): String = PREF_PLANE_BEST_WAVE_PREFIX + difficulty.id
@@ -123,7 +138,7 @@ fun BearPlaneScreen(
 
     // HUD 快照：只在数值变化时写入 Compose 状态，避免每帧重组
     var hudPhase by remember { mutableStateOf(game.phase) }
-    var hudScore by remember { mutableIntStateOf(game.score) }
+    var hudScore by remember { mutableLongStateOf(game.score) }
     var hudLives by remember { mutableIntStateOf(game.player.lives) }
     var hudBombs by remember { mutableIntStateOf(game.player.bombs) }
     var hudWeapon by remember { mutableIntStateOf(game.player.weaponLevel) }
@@ -136,10 +151,11 @@ fun BearPlaneScreen(
         mutableStateOf(PlaneShipTint.fromId(prefs.stringOr(PLANE_SHIP_TINT_KEY)))
     }
     var bossWarningKind by remember { mutableStateOf(PlaneBossKind.STANDARD) }
+    var bossWarningType by remember { mutableStateOf(PlaneEnemyType.BOSS) }
 
     var difficultyState by remember { mutableStateOf(game.difficulty) }
     var controlMode by remember { mutableStateOf(PlaneControlMode.fromId(prefs.stringOr(PREF_PLANE_CONTROL))) }
-    var best by remember { mutableIntStateOf(0) }
+    var best by remember { mutableLongStateOf(0L) }
     var bestWave by remember { mutableIntStateOf(0) }
     var startLives by remember { mutableIntStateOf(planeStartLivesOf(prefs)) }
     var soundEnabled by remember { mutableStateOf(GameAudio.settings(context).enabled) }
@@ -177,11 +193,12 @@ fun BearPlaneScreen(
                 bossWarningVisible = game.bossWarningTicks > 0
                 if (bossWarningVisible) {
                     bossWarningKind = PlaneConfig.bossKindForWave(game.waveIndex)
+                    bossWarningType = PlaneConfig.bossTypeForWave(game.waveIndex)
                 }
             },
         )
 
-    fun bestOf(difficulty: PlaneDifficulty): Int = prefs.intOr(planeBestKey(difficulty), 0)
+    fun bestOf(difficulty: PlaneDifficulty): Long = planeBestScoreOf(prefs, planeBestKey(difficulty))
 
     fun bestWaveOf(difficulty: PlaneDifficulty): Int = prefs.intOr(planeBestWaveKey(difficulty), 0)
 
@@ -201,9 +218,9 @@ fun BearPlaneScreen(
 
     fun submitResult() {
         val key = planeBestKey(difficultyState)
-        val prevBest = prefs.intOr(key, 0)
+        val prevBest = planeBestScoreOf(prefs, key)
         isNewRecord = game.score > prevBest && game.score > 0
-        if (game.score > prevBest) prefs.edit { putInt(key, game.score) }
+        if (game.score > prevBest) prefs.edit { putLong(key, game.score) }
         best = max(prevBest, game.score)
         // 无尽模式的正反馈：记录并刷新「历史最远波次」
         val waveKey = planeBestWaveKey(difficultyState)
@@ -216,7 +233,8 @@ fun BearPlaneScreen(
             lb.lastRank =
                 lb.store.submit(
                     LeaderboardEntry(
-                        score = game.score,
+                        // common 排行榜 API 仍是 Int：提交边界钳制到 Int.MAX_VALUE（实际对局分数远达不到）
+                        score = game.score.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                         timestamp = System.currentTimeMillis(),
                         city = cityName,
                         weather = leaderboardWeatherOf(context, sceneCode),
@@ -314,6 +332,7 @@ fun BearPlaneScreen(
             if (events.bossWarning) {
                 view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 bossWarningKind = PlaneConfig.bossKindForWave(game.waveIndex)
+                bossWarningType = PlaneConfig.bossTypeForWave(game.waveIndex)
                 bossWarningVisible = true
                 GameAudio.play(GameCue.WARNING)
             }
@@ -488,7 +507,7 @@ fun BearPlaneScreen(
             PlaneWaveBanner(text = planeWaveBannerText(waveBannerWave))
         }
         if (bossWarningVisible) {
-            PlaneBossWarningBanner(text = planeBossWarningText(bossWarningKind))
+            PlaneBossWarningBanner(text = planeBossWarningText(bossWarningType, bossWarningKind))
         }
 
         when (hudPhase) {
@@ -611,7 +630,7 @@ fun BearPlaneScreen(
                 lb.store.clear()
                 lb.entries = emptyList()
                 lb.resetLastRank()
-                best = 0
+                best = 0L
             },
             onDismiss = { showLeaderboard = false },
         )

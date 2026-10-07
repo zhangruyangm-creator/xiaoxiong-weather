@@ -20,12 +20,31 @@ class PlaneWaveTest {
             assertEquals("第 $index 波 Boss 标记错误", index % PLANE_BOSS_EVERY == 0, wave.isBoss)
             if (wave.isBoss) {
                 assertEquals(1, wave.spawns.size)
-                assertEquals(PlaneEnemyType.BOSS, wave.spawns[0].type)
+                assertEquals("第 $index 波 Boss 类型应按轮次交替", PlaneConfig.bossTypeForWave(index), wave.spawns[0].type)
             }
         }
         assertTrue("第 5000 波应为 Boss", PlaneConfig.wave(5000).isBoss)
         assertTrue("安全上限附近仍有 Boss（9995）", PlaneConfig.wave(9995).isBoss)
         assertTrue(PlaneConfig.wave(0).spawns.isEmpty())
+    }
+
+    @Test
+    fun bossType_alternatesBetweenFlagshipAndCarrier() {
+        // 奇数轮（第 5/15/25… 波）主力舰 BOSS，偶数轮（第 10/20/30… 波）空中母舰 BOSS2
+        assertEquals(PlaneEnemyType.BOSS, PlaneConfig.bossTypeForWave(5))
+        assertEquals(PlaneEnemyType.BOSS2, PlaneConfig.bossTypeForWave(10))
+        assertEquals(PlaneEnemyType.BOSS, PlaneConfig.bossTypeForWave(15))
+        assertEquals(PlaneEnemyType.BOSS2, PlaneConfig.bossTypeForWave(20))
+        assertEquals(PlaneEnemyType.BOSS, PlaneConfig.bossTypeForWave(25))
+        assertEquals(PlaneEnemyType.BOSS2, PlaneConfig.bossTypeForWave(5000))
+        // 非 Boss 波返回缺省 BOSS（预警文案等只在意 Boss 波）
+        assertEquals(PlaneEnemyType.BOSS, PlaneConfig.bossTypeForWave(3))
+        assertEquals(PlaneEnemyType.BOSS, PlaneConfig.bossTypeForWave(0))
+        // 波次表与纯函数口径一致
+        assertEquals(PlaneEnemyType.BOSS, PlaneConfig.wave(5).spawns[0].type)
+        assertEquals(PlaneEnemyType.BOSS2, PlaneConfig.wave(10).spawns[0].type)
+        assertEquals(PlaneEnemyType.BOSS, PlaneConfig.wave(15).spawns[0].type)
+        assertEquals(PlaneEnemyType.BOSS2, PlaneConfig.wave(20).spawns[0].type)
     }
 
     @Test

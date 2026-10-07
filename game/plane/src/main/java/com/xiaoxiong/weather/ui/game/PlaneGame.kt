@@ -37,7 +37,7 @@ class PlaneGame {
         }
 
     /** 屏幕层从 prefs 读入的最高分（只用于展示 / 结算比较，不参与快照）。 */
-    var best: Int = 0
+    var best: Long = 0L
 
     /** 天气联动输入：只存值，不 import feature 层。 */
     var sceneCode: Int? = null
@@ -65,7 +65,8 @@ class PlaneGame {
     val powerUps = mutableListOf<PlanePowerUp>()
     val effects = mutableListOf<PlaneEffect>()
 
-    var score: Int = 0
+    /** 累计分数（Long：消除超长局 Int 溢出的理论风险）。 */
+    var score: Long = 0L
         internal set
     var kills: Int = 0
         internal set
@@ -198,7 +199,7 @@ class PlaneGame {
         enemyBullets.clear()
         powerUps.clear()
         effects.clear()
-        score = 0
+        score = 0L
         kills = 0
         grazeCount = 0
         combo = 0
@@ -448,7 +449,7 @@ class PlaneGame {
                 entryTicks = if (def.side != 0) PlaneConfig.SIDE_ENTRY_TICKS else 0,
             )
         enemies += enemy
-        if (def.type == PlaneEnemyType.BOSS) bossActive = true
+        if (def.type.isBoss) bossActive = true
     }
 
     // ---------------------------------------------------------------------
@@ -482,6 +483,8 @@ class PlaneGame {
 
     private fun fireEnemy(enemy: PlaneEnemy) {
         for (spec in PlaneLogic.enemyBulletSpecs(enemy, player.x, player.y, difficulty, spinPhaseRad, waveIndex)) {
+            // 敌弹硬上限：列表按发射顺序追加，头部即最旧；满了先挤出最旧再放新弹（新瞄准弹优先，对玩家更公平）
+            if (enemyBullets.size >= PlaneConfig.MAX_ENEMY_BULLETS) enemyBullets.removeAt(0)
             enemyBullets +=
                 PlaneBullet(
                     id = nextEntityId++,
@@ -792,6 +795,7 @@ class PlaneGame {
             PlaneEnemyType.BOMBER -> 0xFFFFAB91.toInt()
             PlaneEnemyType.SNIPER -> 0xFFB39DDB.toInt()
             PlaneEnemyType.BOSS -> 0xFFFF8A80.toInt()
+            PlaneEnemyType.BOSS2 -> 0xFFCE93D8.toInt()
         }
 
     internal fun isOffscreen(

@@ -6,7 +6,7 @@
     <string name="cd_plane_hud_stats">Lives %1$d of %2$d, bombs %3$d, power level %4$d</string>
     <string name="cd_plane_boss_hp">Boss health</string>
     <string name="bear_plane_start">Start mission</string>
-    <string name="bear_plane_intro">Drag or use the D-pad to dodge and auto-fire. P powers up (overdrive at max), B bombs, S shield, L life. Three rotating bosses, special waves, graze combos — push farther to unlock ship tints.</string>
+    <string name="bear_plane_intro">Drag or use the D-pad to dodge and auto-fire. P powers up (overdrive at max), B bombs, S shield, L life. Three flagship forms and the Sky Carrier rotate in, with special waves and graze combos — push farther to unlock ship tints.</string>
     <string name="bear_plane_best">Best %1$d</string>
     <string name="bear_plane_best_wave">Farthest wave %1$d</string>
     <string name="bear_plane_new_wave_record">New farthest wave!</string>
@@ -40,6 +40,7 @@
     <string name="bear_plane_boss_warning_standard">Warning! Flagship inbound</string>
     <string name="bear_plane_boss_warning_ringmaster">Warning! Ringmaster inbound</string>
     <string name="bear_plane_boss_warning_striker">Warning! Striker inbound</string>
+    <string name="bear_plane_boss_warning_carrier">Warning! Sky Carrier inbound</string>
     <string name="bear_plane_overdrive">Overdrive</string>
     <string name="bear_plane_ship_tint">Ship tint</string>
     <string name="bear_plane_tint_classic">Classic</string>

@@ -103,7 +103,7 @@ enum class PlaneControlMode(
     }
 }
 
-/** 敌人类型：小兵 / 俯冲 / 摆渡 / 炮台 / 运输机 / 直升机 / 装甲车 / 侦察 / 轰炸 / 狙击 / Boss。 */
+/** 敌人类型：小兵 / 俯冲 / 摆渡 / 炮台 / 运输机 / 直升机 / 装甲车 / 侦察 / 轰炸 / 狙击 / 主力舰 / 空中母舰。 */
 enum class PlaneEnemyType(
     val baseHp: Int,
     /** 基准速度（逻辑单位 / 秒）。 */
@@ -144,8 +144,18 @@ enum class PlaneEnemyType(
     /** 狙击机：下降到 [PlaneSpawnDef.targetY] 停驻，高速点射后脱离。 */
     SNIPER(4, 24f, 200, 2.5f, 95, 92f),
 
-    /** Boss（每 5 波）：三阶段弹幕。 */
+    /** Boss 主力舰（奇数轮 Boss 波：第 5/15/25… 波）：三阶段弹幕，按 [PlaneBossKind] 轮换形态。 */
     BOSS(120, 20f, 3000, 9f, 95, 58f),
+
+    /**
+     * Boss2 空中母舰（偶数轮 Boss 波：第 10/20/30… 波，见 [PlaneConfig.bossTypeForWave]）：
+     * 比主力舰血厚约 17%、更慢、分值更高、半径更大；三阶段弹幕（宽扇形 / 交叉双扇 / 双反向旋转环）。
+     */
+    BOSS2(140, 16f, 3500, 10f, 100, 54f),
+    ;
+
+    /** Boss 类敌人（主力舰 / 空中母舰）：豁免离屏剔除、触发血条 / 阶段弹幕 / 专属撞击伤害。 */
+    val isBoss: Boolean get() = this == BOSS || this == BOSS2
 }
 
 /**
@@ -295,6 +305,13 @@ object PlaneConfig {
     const val ENEMY_BULLET_RADIUS = 1.5f
     const val BOSS_BULLET_RADIUS = 1.8f
 
+    /**
+     * 敌弹硬上限：经验峰值来自长跑模拟（PlaneSimulationTest 实测 ≤200），加余量定 220。
+     * 达到上限后 [PlaneGame] 先移除最旧弹（列表按发射顺序追加，头部即最旧）再放新弹：
+     * 新瞄准弹优先留在场上，对玩家更公平。
+     */
+    const val MAX_ENEMY_BULLETS = 220
+
     // 炮台长条弹（RECT）：半宽 / 半高 / 相对弹速倍率（半高须不小于半宽，渲染与判定一致）。
     const val TURRET_BAR_HALF_WIDTH = 3f
     const val TURRET_BAR_HALF_HEIGHT = 9f
@@ -303,8 +320,11 @@ object PlaneConfig {
     /** 开火间隔硬下限（tick）：随波次密度提升也不会低于此值，避免弹幕糊屏。 */
     const val MIN_FIRE_INTERVAL_TICKS = 30
 
-    /** 快照语义清洗时敌人 HP 的上限（正常 Boss 血量远低于此）。 */
-    const val MAX_ENEMY_HP = 1000
+    /**
+     * 快照语义清洗时敌人 HP 的上限。须覆盖数值峰值：
+     * BOSS2 140 × 挑战难度 1.35 × 波次软上限 5.5 ≈ 1040（取整后），故定为 1100。
+     */
+    const val MAX_ENEMY_HP = 1100
 
     // 波次成长（无尽模式）：线性增长到软上限后进入平台期，避免数值爆炸。
     private const val WAVE_HP_GROWTH = 0.055f
@@ -470,8 +490,18 @@ object PlaneConfig {
     fun isMilestoneWave(index: Int): Boolean = index >= 9 && index % 10 == 9
 
     /**
-     * Boss 种类：按 Boss 序号轮换（第 5→STANDARD、第 10→RINGMASTER、第 15→STRIKER…）。
-     * 纯函数，与刷怪表一致。
+     * Boss 波出场的敌人类型：按 Boss 轮次交替——奇数轮（第 5/15/25… 波）主力舰 [PlaneEnemyType.BOSS]，
+     * 偶数轮（第 10/20/30… 波）空中母舰 [PlaneEnemyType.BOSS2]。非 Boss 波返回 [PlaneEnemyType.BOSS]（缺省）。
+     * 纯函数，与刷怪表一致，不消耗 RNG。
+     */
+    fun bossTypeForWave(index: Int): PlaneEnemyType {
+        if (index <= 0 || index % PLANE_BOSS_EVERY != 0) return PlaneEnemyType.BOSS
+        return if ((index / PLANE_BOSS_EVERY) % 2 == 1) PlaneEnemyType.BOSS else PlaneEnemyType.BOSS2
+    }
+
+    /**
+     * Boss 主力舰的种类轮换（第 5→STANDARD、第 10→RINGMASTER、第 15→STRIKER…）。
+     * 仅对 [PlaneEnemyType.BOSS] 波次有意义（BOSS2 空中母舰形态固定，不读 kind）。纯函数，与刷怪表一致。
      */
     fun bossKindForWave(index: Int): PlaneBossKind {
         if (index <= 0 || index % PLANE_BOSS_EVERY != 0) return PlaneBossKind.STANDARD
@@ -502,19 +532,22 @@ object PlaneConfig {
             else -> 1f
         }
 
-    /** 击毁得分 = 基础分 × 难度倍率 + 连杀奖励（每级 +5，最多 10 级）。 */
+    /**
+     * 击毁得分 = 基础分 × 难度倍率 + 连杀奖励（每级 +5，最多 10 级）。
+     * 返回 Long：累计分（[PlaneGame.score]）同为 Long，消除超长局累计的 Int 溢出风险。
+     */
     fun killScore(
         baseScore: Int,
         difficulty: PlaneDifficulty,
         combo: Int,
-    ): Int =
-        (baseScore * difficulty.scoreMul).roundToInt() +
+    ): Long =
+        (baseScore * difficulty.scoreMul).roundToInt().toLong() +
             (combo - 1).coerceIn(0, MAX_COMBO_BONUS_STEPS) * COMBO_BONUS_PER_STEP
 
     /**
      * 波次表（无尽模式）：静态定义，不消耗 RNG。
      *
-     * - 每 [PLANE_BOSS_EVERY] 波为 Boss 波（仅一个 BOSS 条目，永久循环）；
+     * - 每 [PLANE_BOSS_EVERY] 波为 Boss 波（仅一个 Boss 条目，主力舰 / 空中母舰按 [bossTypeForWave] 交替，永久循环）；
      * - 其余波由 4 种编队循环，编队内的敌人数量随 stage 增长、到 [WAVE_FORMATION_STAGE_CAP] 后软封顶；
      * - 编队 2 从左右两侧切入，坦克从下方进场，其余从顶部入场。
      */
@@ -528,7 +561,8 @@ object PlaneConfig {
                 spawns =
                     listOf(
                         PlaneSpawnDef(
-                            type = PlaneEnemyType.BOSS,
+                            // Boss 波在主力舰 / 空中母舰间交替（第 5/15/25… 波 BOSS，第 10/20/30… 波 BOSS2）
+                            type = bossTypeForWave(index),
                             x = PLANE_LOGICAL_WIDTH * 0.5f,
                             y = -12f,
                             delayTicks = 0,

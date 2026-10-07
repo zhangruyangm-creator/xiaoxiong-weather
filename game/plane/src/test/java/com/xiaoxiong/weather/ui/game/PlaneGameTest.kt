@@ -224,12 +224,27 @@ class PlaneGameTest {
 
     @Test
     fun bossSpawn_assignsRotatingKind() {
+        // 第 10 波起偶数轮 Boss 波已是 BOSS2 空中母舰（不读 kind）；主力舰 kind 轮换用第 25 波验证：
+        // bossKindForWave(25) → cycle=(25/5−1)%3=1 → RINGMASTER
         val game = newGame()
-        game.startGame(seed = 42L, startWave = 10)
+        game.startGame(seed = 42L, startWave = PLANE_BOSS_EVERY * 5)
         game.advanceTicks(PlaneConfig.WAVE_INTRO_TICKS + PlaneConfig.BOSS_WARNING_TICKS + 2)
         val boss = game.enemies.firstOrNull { it.isBoss }
         assertTrue(boss != null)
-        assertEquals(PlaneBossKind.RINGMASTER, boss!!.bossKind)
+        assertEquals(PlaneEnemyType.BOSS, boss!!.type)
+        assertEquals(PlaneBossKind.RINGMASTER, boss.bossKind)
+    }
+
+    @Test
+    fun boss2Spawn_onEvenBossRound() {
+        val game = newGame()
+        game.startGame(seed = 43L, startWave = PLANE_BOSS_EVERY * 2)
+        game.advanceTicks(PlaneConfig.WAVE_INTRO_TICKS + PlaneConfig.BOSS_WARNING_TICKS + 2)
+        val boss = game.enemies.firstOrNull { it.isBoss }
+        assertNotNull("第 10 波（偶数轮）Boss 应出场", boss)
+        assertEquals("第 10 波（偶数轮）应为空中母舰", PlaneEnemyType.BOSS2, boss!!.type)
+        assertTrue(game.bossActive)
+        assertEquals("母舰形态固定，不读 kind", PlaneBossKind.STANDARD, boss.bossKind)
     }
 
     @Test
@@ -492,12 +507,41 @@ class PlaneGameTest {
     }
 
     @Test
-    fun defeatingBoss_continuesEndlessly_withoutWinEvent() {
+    fun boss2PhaseTransition_clearsBulletsAndPausesFire() {
         val game = newGame()
-        game.startGame(seed = 10L, startWave = PLANE_BOSS_EVERY * 2)
+        game.startGame(seed = 62L, startWave = PLANE_BOSS_EVERY * 2)
+        // 压住玩家火力与受击，专注阶段切换行为
+        game.player.fireCooldownTicks = 99999
+        game.player.invulnTicks = 99999
+        game.advanceTicks(PlaneConfig.WAVE_INTRO_TICKS + PlaneConfig.BOSS_WARNING_TICKS)
+        game.advanceTicks(150)
+        val boss = game.enemies.first { it.isBoss }
+        assertEquals(PlaneEnemyType.BOSS2, boss.type)
+        assertTrue("母舰应已开火攒弹", game.enemyBullets.isNotEmpty())
+
+        // 打到 2/3 阈值以下进入阶段 1（按当前 hp 动态计算，容忍残余 chip 伤害）
+        val damage = boss.hp - boss.maxHp / 2
+        game.playerBullets += playerBulletAt(921, boss.x, boss.y, damage = damage)
+        game.advanceTicks(1)
+        assertEquals(1, boss.bossPhase)
+        assertTrue("阶段切换应清空敌弹", game.enemyBullets.isEmpty())
+        assertTrue("阶段切换应停顿（开火计时重置）", boss.fireTimerTicks > 0)
+
+        game.advanceTicks(28)
+        assertTrue("停顿 30 tick 内不得开火", game.enemyBullets.isEmpty())
+        game.advanceTicks(4)
+        assertTrue("停顿结束后恢复开火", game.enemyBullets.isNotEmpty())
+    }
+
+    @Test
+    fun defeatingBoss_continuesEndlessly_withoutWinEvent() {
+        // 奇数轮 Boss 波（第 5 波）：主力舰 BOSS
+        val game = newGame()
+        game.startGame(seed = 10L, startWave = PLANE_BOSS_EVERY)
         game.advanceTicks(PlaneConfig.WAVE_INTRO_TICKS + PlaneConfig.BOSS_WARNING_TICKS)
         game.advanceTicks(120)
         val boss = game.enemies.first { it.isBoss }
+        assertEquals(PlaneEnemyType.BOSS, boss.type)
         game.playerBullets += playerBulletAt(920, boss.x, boss.y, damage = 99999)
         game.advanceTicks(1)
         assertTrue(game.enemies.isEmpty())
@@ -510,8 +554,79 @@ class PlaneGameTest {
         assertTrue(game.player.alive)
         // 波次间隔后继续进入下一波非 Boss 编队
         game.advanceTicks(PlaneConfig.WAVE_GAP_TICKS)
+        assertEquals(PLANE_BOSS_EVERY + 1, game.waveIndex)
+        assertEquals(PlanePhase.PLAYING, game.phase)
+    }
+
+    @Test
+    fun defeatingBoss2_continuesEndlessly_withoutWinEvent() {
+        // 偶数轮 Boss 波（第 10 波）：空中母舰 BOSS2，击破后同样继续无尽
+        val game = newGame()
+        game.startGame(seed = 61L, startWave = PLANE_BOSS_EVERY * 2)
+        game.advanceTicks(PlaneConfig.WAVE_INTRO_TICKS + PlaneConfig.BOSS_WARNING_TICKS)
+        game.advanceTicks(120)
+        val boss = game.enemies.first { it.isBoss }
+        assertEquals(PlaneEnemyType.BOSS2, boss.type)
+        game.playerBullets += playerBulletAt(920, boss.x, boss.y, damage = 99999)
+        game.advanceTicks(1)
+        assertTrue(game.enemies.isEmpty())
+        assertTrue(game.pendingHapticBossDown)
+        assertFalse("Boss 死亡只触发 bossDown，不应再叠加 explosion 音", game.pendingHapticExplosion)
+        // 清掉残余弹幕并压住受击，专注「继续无尽」断言
+        game.enemyBullets.clear()
+        game.player.invulnTicks = 99999
+        game.advanceTicks(1)
+        assertEquals("无尽模式：击破 BOSS2 不结算", PlanePhase.PLAYING, game.phase)
+        assertFalse("无尽模式不再触发 WIN 事件", game.pendingHapticWin)
+        assertFalse(game.pendingHapticLose)
+        assertTrue(game.player.alive)
+        game.advanceTicks(PlaneConfig.WAVE_GAP_TICKS)
         assertEquals(PLANE_BOSS_EVERY * 2 + 1, game.waveIndex)
         assertEquals(PlanePhase.PLAYING, game.phase)
+    }
+
+    @Test
+    fun enemyBulletCap_evictsOldest_andKeepsNewShots() {
+        val game = newGame()
+        game.startGame(seed = 60L)
+        game.advanceTicks(1)
+        game.enemies.clear()
+        game.enemyBullets.clear()
+        // 灌满硬上限：静止弹悬在场上方（远离玩家，不触发擦弹 / 命中），id 连续便于断言挤出顺序
+        repeat(PlaneConfig.MAX_ENEMY_BULLETS) { i ->
+            game.enemyBullets +=
+                PlaneBullet(
+                    id = 5000 + i,
+                    owner = PlaneBulletOwner.ENEMY,
+                    shape = PlaneBulletShape.CIRCLE,
+                    x = 50f,
+                    y = 20f,
+                    vx = 0f,
+                    vy = 0f,
+                    damage = 1,
+                    radius = PlaneConfig.ENEMY_BULLET_RADIUS,
+                )
+        }
+        // 一架直升机在悬停高度开火（3 发向下扇形）
+        game.enemies +=
+            PlaneEnemy(
+                id = 977,
+                type = PlaneEnemyType.HELI,
+                x = 50f,
+                y = PlaneLogic.HELI_HOVER_Y,
+                vx = 0f,
+                vy = 0f,
+                hp = 6,
+                maxHp = 6,
+                fireTimerTicks = 0,
+            )
+        game.advanceTicks(1)
+        assertEquals("灌满后继续开火不得超过硬上限", PlaneConfig.MAX_ENEMY_BULLETS, game.enemyBullets.size)
+        assertFalse("最旧弹应被挤出（5000）", game.enemyBullets.any { it.id == 5000 })
+        assertFalse("最旧弹应被挤出（5001）", game.enemyBullets.any { it.id == 5001 })
+        assertFalse("最旧弹应被挤出（5002）", game.enemyBullets.any { it.id == 5002 })
+        assertEquals("列表头部是第 4 旧的弹", 5003, game.enemyBullets.first().id)
+        assertEquals("3 发新弹（有速度）都在场", 3, game.enemyBullets.count { it.vx != 0f || it.vy != 0f })
     }
 
     @Test

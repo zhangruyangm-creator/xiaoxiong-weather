@@ -6,7 +6,7 @@
     <string name="cd_plane_hud_stats">生命 %1$d/%2$d，炸弹 %3$d，火力等级 %4$d</string>
     <string name="cd_plane_boss_hp">Boss 生命值</string>
     <string name="bear_plane_start">开始战斗</string>
-    <string name="bear_plane_intro">拖动或方向键躲避、自动开火；P 升火力（满级变过载）、B 炸弹、S 护盾、L 续命。三种 Boss 轮换，特殊波与擦弹连杀交织——走得越远，涂装解锁越多。</string>
+    <string name="bear_plane_intro">拖动或方向键躲避、自动开火；P 升火力（满级变过载）、B 炸弹、S 护盾、L 续命。主力舰三形态与空中母舰轮换登场，特殊波与擦弹连杀交织——走得越远，涂装解锁越多。</string>
     <string name="bear_plane_best">最高分 %1$d</string>
     <string name="bear_plane_best_wave">历史最远第 %1$d 波</string>
     <string name="bear_plane_new_wave_record">刷新最远波次！</string>
@@ -52,6 +52,7 @@
     <string name="bear_plane_boss_warning_standard">警告！主力舰来袭</string>
     <string name="bear_plane_boss_warning_ringmaster">警告！环幕主宰</string>
     <string name="bear_plane_boss_warning_striker">警告！强袭战机</string>
+    <string name="bear_plane_boss_warning_carrier">警告！空中母舰</string>
     <string name="bear_plane_overdrive">过载</string>
     <string name="bear_plane_ship_tint">战机涂装</string>
     <string name="bear_plane_tint_classic">经典</string>

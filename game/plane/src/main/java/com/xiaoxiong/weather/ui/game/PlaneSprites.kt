@@ -61,8 +61,9 @@ internal object PlaneSprites {
     ): PlaneSprite? = sprite(KIND_PLAYER, tint.ordinal, radiusPx, isDay, 1.30f, density, layoutDirection)
 
     /**
-     * 敌机：[variant] = 类型序号×4+阶段；Boss 用独立高位区间
-     * `1000 + kind×4 + phase`，避免与小兵 ordinal 冲突。
+     * 敌机：[variant] = 类型序号×4+阶段；主力舰 Boss 用独立高位区间
+     * `1000 + kind×4 + phase`（区分轮换形态），BOSS2 空中母舰形态固定，
+     * 走普通区间（ordinal×4+phase），两者互不冲突。
      */
     fun enemy(
         type: PlaneEnemyType,
@@ -79,7 +80,7 @@ internal object PlaneSprites {
             } else {
                 type.ordinal * 4 + bossPhase.coerceIn(0, 2)
             }
-        val extent = if (type == PlaneEnemyType.BOSS) 1.30f else 1.22f
+        val extent = if (type.isBoss) 1.30f else 1.22f
         return sprite(KIND_ENEMY, variant, radiusPx, isDay, extent, density, layoutDirection)
     }
 

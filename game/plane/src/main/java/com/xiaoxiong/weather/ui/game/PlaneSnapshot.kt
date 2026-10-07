@@ -190,7 +190,7 @@ private fun PlaneEnemySnap.sanitized(): PlaneEnemySnap {
         maxHp = safeMaxHp,
         fireTimerTicks = fireTimerTicks.coerceAtLeast(0),
         ageTicks = ageTicks.coerceAtLeast(0),
-        bossPhase = if (type == PlaneEnemyType.BOSS) bossPhase.coerceIn(0, 2) else 0,
+        bossPhase = if (type.isBoss) bossPhase.coerceIn(0, 2) else 0,
         bossKind = if (type == PlaneEnemyType.BOSS) bossKind else PlaneBossKind.STANDARD,
         baseX = baseX.finiteOr(0f),
         targetY = targetY.finiteOr(0f),
@@ -318,7 +318,7 @@ internal data class PlaneSnapshot(
     val waveSpawningDone: Boolean,
     val spinPhaseRad: Float,
     val player: PlanePlayerSnap,
-    val score: Int,
+    val score: Long,
     val kills: Int,
     val grazeCount: Int,
     val combo: Int,
@@ -598,7 +598,8 @@ internal object PlaneSnapshotCodec {
 
         val statsParts = values["stats"]?.split(',') ?: return null
         if (statsParts.size != 8) return null
-        val score = statsParts[0].toIntOrNull() ?: return null
+        // 分数按 Long 解析：旧档的 Int 文本天然兼容；超长局累计不再溢出
+        val score = statsParts[0].toLongOrNull() ?: return null
         val kills = statsParts[1].toIntOrNull() ?: return null
         val grazeCount = statsParts[2].toIntOrNull() ?: return null
         val combo = statsParts[3].toIntOrNull() ?: return null

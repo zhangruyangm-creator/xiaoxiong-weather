@@ -32,7 +32,8 @@ import kotlin.math.sin
  *
  * 分层：
  *  1. 天空静态层（渐变 + 星空 / 日月 + 远山 + 海面 + 地平线辉光）→ 整屏烘焙 [ImageBitmap]，
- *     键 = 画布尺寸 + 场景样式 + 昼夜，2 槽 LRU，先淘汰再分配 + runCatching 降级；
+ *     键 = 桶化画布尺寸（64px 倍数，见 [PLANE_SKY_BUCKET_PX]）+ 场景样式 + 昼夜，
+ *     2 槽 LRU，先淘汰再分配 + runCatching 降级；
  *  2. 视差层：中景岛屿 / 城市 / 云带（中速）、近景薄云 / 飞鸟（快速），全部程序绘制，
  *     由 [PlaneFrameState.visualTick] 驱动（开新局归零，重置后一致）；
  *  3. 实体层：玩家机 / 敌机 / Boss / 道具（烘焙精灵 + 动态螺旋桨 / 炮塔 / 核心辉光）；
@@ -79,7 +80,12 @@ internal fun DrawScope.drawPlaneWorld(
                 srcOffset = IntOffset.Zero,
                 srcSize = IntSize(layer.key.width, layer.key.height),
                 dstOffset = IntOffset.Zero,
-                dstSize = IntSize(layer.key.width, layer.key.height),
+                // 桶尺寸烘焙、按画布实际尺寸缩放绘制：渐变 / 远山的缩放逐像素不可感知
+                dstSize =
+                    IntSize(
+                        ceil(size.width).toInt().coerceAtLeast(1),
+                        ceil(size.height).toInt().coerceAtLeast(1),
+                    ),
                 filterQuality = FilterQuality.Low,
             )
         } else {
@@ -139,6 +145,20 @@ internal data class PlaneSkyKey(
     val isDay: Boolean,
 )
 
+/**
+ * 天空缓存尺寸桶边长（px）：画布宽 / 高向上取整到 64 的倍数后再作缓存键与烘焙尺寸。
+ * 旋转 / 分屏拖动的小幅尺寸变化（差 < 64px）命中同一键，不再触发整屏重烘焙；
+ * 绘制时按 dst rect 缩放回画布实际尺寸（渐变 / 远山的缩放逐像素不可感知）。
+ */
+internal const val PLANE_SKY_BUCKET_PX = 64
+
+/** 向上取整到 [PLANE_SKY_BUCKET_PX] 的倍数；非正 / 非有限值返回 0（调用方按无缓存降级处理）。 */
+internal fun planeSkyBucketPx(px: Float): Int {
+    if (!px.isFinite() || px <= 0f) return 0
+    val ceilPx = ceil(px).toInt()
+    return ((ceilPx + PLANE_SKY_BUCKET_PX - 1) / PLANE_SKY_BUCKET_PX) * PLANE_SKY_BUCKET_PX
+}
+
 private class PlaneSkyLayer(
     val bitmap: ImageBitmap,
     val key: PlaneSkyKey,
@@ -155,8 +175,9 @@ private object PlaneSkyCache {
         density: Density,
         layoutDirection: LayoutDirection,
     ): PlaneSkyLayer? {
-        val w = ceil(size.width).toInt()
-        val h = ceil(size.height).toInt()
+        // 键与烘焙都用桶化尺寸：小幅尺寸变化命中同一缓存（见 PLANE_SKY_BUCKET_PX）
+        val w = planeSkyBucketPx(size.width)
+        val h = planeSkyBucketPx(size.height)
         if (w <= 0 || h <= 0) return null
         val key = PlaneSkyKey(w, h, style, isDay)
         var i = entries.size - 1
@@ -173,7 +194,7 @@ private object PlaneSkyCache {
         if (entries.size >= MAX_ENTRIES) entries.removeAt(0)
         val bitmap = runCatching { ImageBitmap(w, h) }.getOrNull() ?: return null
         runCatching {
-            CanvasDrawScope().draw(density, layoutDirection, Canvas(bitmap), size) {
+            CanvasDrawScope().draw(density, layoutDirection, Canvas(bitmap), Size(w.toFloat(), h.toFloat())) {
                 drawPlaneSkyStatic(style, isDay)
             }
         }.onFailure { return null }
@@ -505,8 +526,8 @@ private fun DrawScope.drawPlaneNearLayer(
 /** 玩家机视觉半径（逻辑单位）：约 2.75 倍判定半径，机身细节可辨。 */
 internal const val PLANE_PLAYER_VISUAL_RADIUS = PlaneConfig.PLAYER_RADIUS * 2.75f
 
-/** 敌机视觉半径（逻辑单位）：小怪放大 1.7 倍便于辨认轮廓，Boss 已很大只放大 1.15。 */
-internal fun planeEnemyVisualRadius(type: PlaneEnemyType): Float = type.baseRadius * (if (type == PlaneEnemyType.BOSS) 1.15f else 1.7f)
+/** 敌机视觉半径（逻辑单位）：小怪放大 1.7 倍便于辨认轮廓，Boss（主力舰 / 空中母舰）已很大只放大 1.15。 */
+internal fun planeEnemyVisualRadius(type: PlaneEnemyType): Float = type.baseRadius * (if (type.isBoss) 1.15f else 1.7f)
 
 private fun DrawScope.drawPowerUps(
     game: PlaneGame,

@@ -130,6 +130,22 @@ object PlaneLogic {
     const val BOSS_SWEEP_OMEGA = 1.1f
     const val BOSS_SWEEP_SPEED = 26f
 
+    /**
+     * Boss2 空中母舰：停靠高度（比主力舰的 [BOSS_HOLD_Y] 更高，母舰压场）、横向慢速漂移的
+     * 角频率 / 速度幅值、垂直浮动角频率与位置幅度（逻辑单位）。
+     *
+     * 漂移取 sin 速度形式：vx = V·sin(age·ω/60) 积分得 x = x0 + (V/ω)(1−cos)，即从出生点
+     * 缓慢偏向一侧再回正（行程 2×6/0.75 = 16，周期约 8.4 秒，出生瞬间横速为 0），与主力舰
+     * cos 速度积分的 ±23.6 对称往返横扫形态明显不同。
+     * 垂直浮动取 cos 速度形式：从出生起积分即为正弦位置偏移；停靠判定用扣除浮动后的航线
+     * 高度（见 [PlaneLogic.enemyVelocity]），停靠后围绕停靠线精确 ±[BOSS2_BOB_AMP]。
+     */
+    const val BOSS2_HOLD_Y = 18f
+    const val BOSS2_DRIFT_OMEGA = 0.75f
+    const val BOSS2_DRIFT_SPEED = 6f
+    const val BOSS2_BOB_OMEGA = 0.9f
+    const val BOSS2_BOB_AMP = 4f
+
     private val TAU = (2 * PI).toFloat()
     private val HALF_PI = (PI / 2).toFloat()
 
@@ -354,7 +370,7 @@ object PlaneLogic {
                 PlaneConfig.waveBulletSpeedMul(waveIndex)
         return when (enemy.type) {
             PlaneEnemyType.TRANSPORT -> emptyList()
-            PlaneEnemyType.BOSS -> bossBulletSpecs(enemy, playerX, playerY, speed, spinPhaseRad)
+            PlaneEnemyType.BOSS, PlaneEnemyType.BOSS2 -> bossBulletSpecs(enemy, playerX, playerY, speed, spinPhaseRad)
             PlaneEnemyType.GRUNT, PlaneEnemyType.DIVER, PlaneEnemyType.SCOUT, PlaneEnemyType.SNIPER ->
                 aimedFan(enemy.x, enemy.y, playerX, playerY, count = 1, spreadRad = 0f, speed = speed)
             PlaneEnemyType.WEAVER ->
@@ -471,15 +487,21 @@ object PlaneLogic {
             else -> bulletHitsCircle(bullet, cx, cy, cr)
         }
 
-    /** Boss 三阶段弹幕（按 [PlaneEnemy.bossKind] 分支，数量确定便于单测）。 */
+    /**
+     * Boss 三阶段弹幕（数量确定便于单测）：
+     * 空中母舰（BOSS2）按类型走固定形态；主力舰（BOSS）按 [PlaneEnemy.bossKind] 轮换三种形态。
+     */
     fun bossBulletSpecs(
         boss: PlaneEnemy,
         playerX: Float,
         playerY: Float,
         speed: Float,
         spinPhaseRad: Float,
-    ): List<PlaneBulletSpec> =
-        when (boss.bossKind) {
+    ): List<PlaneBulletSpec> {
+        if (boss.type == PlaneEnemyType.BOSS2) {
+            return boss2BulletSpecs(boss, playerX, playerY, speed, spinPhaseRad)
+        }
+        return when (boss.bossKind) {
             PlaneBossKind.STANDARD ->
                 standardBossBulletSpecs(boss, playerX, playerY, speed, spinPhaseRad)
             PlaneBossKind.RINGMASTER ->
@@ -487,6 +509,7 @@ object PlaneLogic {
             PlaneBossKind.STRIKER ->
                 strikerBossBulletSpecs(boss, playerX, playerY, speed, spinPhaseRad)
         }
+    }
 
     private fun standardBossBulletSpecs(
         boss: PlaneEnemy,
@@ -659,6 +682,97 @@ object PlaneLogic {
                     )
         }
 
+    /**
+     * 空中母舰（BOSS2）三阶段弹幕，弹量与主力舰各阶段大致相当（5 / 10 / 19 对 STANDARD 的 3 / 12 / 14）：
+     * - 阶段 0：宽瞄准扇形 5 发 / 张角 0.36（比主力舰 3 发 / 0.20 更宽，压制走位）；
+     * - 阶段 1：交叉双扇——两组 3 发扇形分别瞄准玩家 ±0.18 弧度（组内张角 0.12，小于组间偏移，
+     *   保证两束可辨）+ 向下扇形 4 发 / 0.30 封走位；
+     * - 阶段 2：双反向旋转环——8 发相位 +spinPhaseRad 与 8 发相位 −spinPhaseRad×1.3
+     *   （速度均 ×0.85，给玩家穿缝时间）+ 瞄准扇形 3 发 / 0.20。
+     */
+    private fun boss2BulletSpecs(
+        boss: PlaneEnemy,
+        playerX: Float,
+        playerY: Float,
+        speed: Float,
+        spinPhaseRad: Float,
+    ): List<PlaneBulletSpec> =
+        when (boss.bossPhase) {
+            0 ->
+                aimedFan(
+                    boss.x,
+                    boss.y,
+                    playerX,
+                    playerY,
+                    count = 5,
+                    spreadRad = 0.36f,
+                    speed = speed,
+                    radius = PlaneConfig.BOSS_BULLET_RADIUS,
+                )
+            1 -> {
+                // 交叉双扇：把瞄准点绕 Boss 旋转 ±0.18 弧度后再调 aimedFan（目标点距离保持原值）
+                val base = atan2(playerY - boss.y, playerX - boss.x)
+                val dist = hypot(playerX - boss.x, playerY - boss.y)
+                val crossFans =
+                    aimedFan(
+                        boss.x,
+                        boss.y,
+                        boss.x + cos(base - 0.18f) * dist,
+                        boss.y + sin(base - 0.18f) * dist,
+                        count = 3,
+                        spreadRad = 0.12f,
+                        speed = speed,
+                        radius = PlaneConfig.BOSS_BULLET_RADIUS,
+                    ) +
+                        aimedFan(
+                            boss.x,
+                            boss.y,
+                            boss.x + cos(base + 0.18f) * dist,
+                            boss.y + sin(base + 0.18f) * dist,
+                            count = 3,
+                            spreadRad = 0.12f,
+                            speed = speed,
+                            radius = PlaneConfig.BOSS_BULLET_RADIUS,
+                        )
+                crossFans +
+                    downFan(
+                        boss.x,
+                        boss.y,
+                        count = 4,
+                        spreadRad = 0.30f,
+                        speed = speed,
+                        radius = PlaneConfig.BOSS_BULLET_RADIUS,
+                    )
+            }
+            else ->
+                ring(
+                    boss.x,
+                    boss.y,
+                    count = 8,
+                    speed = speed * 0.85f,
+                    phaseRad = spinPhaseRad,
+                    radius = PlaneConfig.BOSS_BULLET_RADIUS,
+                ) +
+                    ring(
+                        boss.x,
+                        boss.y,
+                        count = 8,
+                        speed = speed * 0.85f,
+                        phaseRad = -spinPhaseRad * 1.3f,
+                        radius = PlaneConfig.BOSS_BULLET_RADIUS,
+                    ) +
+                    aimedFan(
+                        boss.x,
+                        boss.y,
+                        playerX,
+                        playerY,
+                        count = 3,
+                        spreadRad = 0.20f,
+                        speed = speed,
+                        radius = PlaneConfig.BOSS_BULLET_RADIUS,
+                    )
+        }
+
     // ---------------------------------------------------------------------
     // 敌人行为
     // ---------------------------------------------------------------------
@@ -701,7 +815,7 @@ object PlaneLogic {
      * - 摆渡兵 / 直升机按正弦轨迹摆动（用速度形式表达，便于积分）；
      * - 炮台下降到 [PlaneEnemy.targetY] 后停下；
      * - 装甲车从场底爬升到地面线后保持 [PlaneEnemy.vx] 横向巡行；
-     * - Boss 下降到停靠线后左右扫射。
+     * - Boss 主力舰下降到停靠线后左右扫射；Boss2 空中母舰停靠后慢速漂移 + 垂直浮动。
      */
     fun enemyVelocity(
         enemy: PlaneEnemy,
@@ -764,6 +878,20 @@ object PlaneLogic {
                         else -> 0f
                     }
                 enemy.vx to vy
+            }
+            PlaneEnemyType.BOSS2 -> {
+                // 空中母舰：下降到 BOSS2_HOLD_Y 后悬浮。横向是 sin 速度形式的慢速漂移——
+                // 积分为 (1−cos) 单侧偏移：从出生点缓慢偏向一侧再回正（行程 2×DRIFT_SPEED/DRIFT_OMEGA=16），
+                // 与主力舰 cos 速度积分的对称往返横扫形态明显不同（sin 起相也让出生瞬间横速为 0）。
+                val drift = BOSS2_DRIFT_SPEED * sin(enemy.ageTicks * BOSS2_DRIFT_OMEGA / 60f)
+                // 垂直浮动：cos 速度形式，从出生起积分即为正弦位置偏移 bobPos。停靠判定用
+                // 「扣除浮动位移的航线高度」（y − bobPos）而非裸 y：航线一越过停靠线就停车，
+                // 之后 y = BOSS2_HOLD_Y + bobPos，围绕停靠线精确 ±BOSS2_BOB_AMP
+                // （若用裸 y 判定，航线会过冲到停靠线上方一个振幅，浮动变成 [hold, hold+2×AMP]）。
+                val bobPos = BOSS2_BOB_AMP * sin(enemy.ageTicks * BOSS2_BOB_OMEGA / 60f)
+                val bobVel = BOSS2_BOB_AMP * BOSS2_BOB_OMEGA * cos(enemy.ageTicks * BOSS2_BOB_OMEGA / 60f)
+                val vy = if (enemy.y - bobPos < BOSS2_HOLD_Y) base + bobVel else bobVel
+                drift to vy
             }
             PlaneEnemyType.BOSS -> {
                 val holdY =

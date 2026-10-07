@@ -68,8 +68,8 @@ import kotlin.math.roundToInt
 /** 顶栏：左上分数 + 最高分，中间波次（Boss 战显示 BOSS），右上暂停。 */
 @Composable
 internal fun PlaneTopBar(
-    score: Int,
-    best: Int,
+    score: Long,
+    best: Long,
     wave: Int,
     bossActive: Boolean,
     onPause: () -> Unit,
@@ -586,14 +586,21 @@ internal fun planeWeatherFlavorText(weather: FarmWeather): String =
         },
     )
 
-/** Boss 预警文案：按种类区分。 */
+/** Boss 预警文案：空中母舰按类型区分，主力舰按轮换种类区分。 */
 @Composable
-internal fun planeBossWarningText(kind: PlaneBossKind): String =
+internal fun planeBossWarningText(
+    type: PlaneEnemyType,
+    kind: PlaneBossKind,
+): String =
     stringResource(
-        when (kind) {
-            PlaneBossKind.STANDARD -> R.string.bear_plane_boss_warning_standard
-            PlaneBossKind.RINGMASTER -> R.string.bear_plane_boss_warning_ringmaster
-            PlaneBossKind.STRIKER -> R.string.bear_plane_boss_warning_striker
+        when {
+            type == PlaneEnemyType.BOSS2 -> R.string.bear_plane_boss_warning_carrier
+            else ->
+                when (kind) {
+                    PlaneBossKind.STANDARD -> R.string.bear_plane_boss_warning_standard
+                    PlaneBossKind.RINGMASTER -> R.string.bear_plane_boss_warning_ringmaster
+                    PlaneBossKind.STRIKER -> R.string.bear_plane_boss_warning_striker
+                }
         },
     )
 
@@ -664,7 +671,7 @@ internal fun PlaneBossWarningBanner(text: String) {
 @Composable
 internal fun PlaneReadyOverlay(
     game: PlaneGame,
-    best: Int,
+    best: Long,
     bestWave: Int,
     startLives: Int,
     shipTint: PlaneShipTint,
@@ -957,7 +964,7 @@ internal fun PlaneReadyOverlay(
 @Composable
 internal fun PlaneSettledOverlay(
     game: PlaneGame,
-    best: Int,
+    best: Long,
     bestWave: Int,
     isNewWaveRecord: Boolean,
     rank: Int,

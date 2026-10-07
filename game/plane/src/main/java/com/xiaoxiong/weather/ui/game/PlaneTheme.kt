@@ -184,6 +184,31 @@ internal fun planeEnemyPalette(
                         dark = Color(0xFF3A1A1A),
                     )
             }
+        PlaneEnemyType.BOSS2 ->
+            // 空中母舰：靛紫系（与主力舰的青灰 / 棕 / 暗红区分），阶段越高越偏品红
+            when (bossPhase.coerceIn(0, 2)) {
+                0 ->
+                    PlaneEnemyPalette(
+                        body = Color(0xFF5A5480),
+                        panel = Color(0xFF9C94C8),
+                        accent = Color(0xFFFFD54F),
+                        dark = Color(0xFF2E2A46),
+                    )
+                1 ->
+                    PlaneEnemyPalette(
+                        body = Color(0xFF6E4E7A),
+                        panel = Color(0xFFB08CC0),
+                        accent = Color(0xFFFFA726),
+                        dark = Color(0xFF3A2644),
+                    )
+                else ->
+                    PlaneEnemyPalette(
+                        body = Color(0xFF5E2F4E),
+                        panel = Color(0xFFA85A7E),
+                        accent = Color(0xFFFF5252),
+                        dark = Color(0xFF301626),
+                    )
+            }
     }
 
 // ---------------------------------------------------------------------

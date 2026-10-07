@@ -63,7 +63,7 @@ class PlaneEnemy(
     /** 侧向入场持续 tick：期间保持入场速度，之后转入常规行为。 */
     var entryTicks: Int = 0,
 ) {
-    val isBoss: Boolean get() = type == PlaneEnemyType.BOSS
+    val isBoss: Boolean get() = type.isBoss
 
     val radius: Float get() = type.baseRadius
 }

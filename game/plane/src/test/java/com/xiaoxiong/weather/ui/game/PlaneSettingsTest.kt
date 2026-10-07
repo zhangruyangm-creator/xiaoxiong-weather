@@ -60,6 +60,26 @@ class PlaneSettingsTest {
     }
 
     // ---------------------------------------------------------------------
+    // 最高分（Long）与旧 Int 存档迁移
+    // ---------------------------------------------------------------------
+
+    @Test
+    fun bestScore_readsLegacyInt_andMigratesToLong() {
+        val prefs = FakePlanePrefs()
+        val key = "test_best"
+        assertEquals("无存档时最高分为 0", 0L, planeBestScoreOf(prefs, key))
+
+        // 旧版本以 Int 写入同一 key：真机 getLong 会抛 ClassCastException，应回退读取并迁移重写
+        prefs.edit().putInt(key, 12345).apply()
+        assertEquals("旧 Int 存档应能读出", 12345L, planeBestScoreOf(prefs, key))
+        assertEquals("读取后应已迁移为 Long 存储", 12345L, prefs.getLong(key, -1L))
+
+        // 超 Int 上限的高分按 Long 正常读写
+        prefs.edit().putLong(key, 5_000_000_000L).apply()
+        assertEquals(5_000_000_000L, planeBestScoreOf(prefs, key))
+    }
+
+    // ---------------------------------------------------------------------
     // 跟手触摸映射
     // ---------------------------------------------------------------------
 

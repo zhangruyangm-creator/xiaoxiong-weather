@@ -169,7 +169,7 @@ internal fun DrawScope.drawEnemyArt(
     }
     val type = PlaneEnemyType.entries.getOrNull(variant / 4) ?: PlaneEnemyType.GRUNT
     val phase = variant % 4
-    val r = half / (if (type == PlaneEnemyType.BOSS) 1.30f else 1.22f)
+    val r = half / (if (type.isBoss) 1.30f else 1.22f)
     val palette = planeEnemyPalette(type, phase)
     when (type) {
         PlaneEnemyType.GRUNT -> drawGruntArt(r, palette)
@@ -183,6 +183,7 @@ internal fun DrawScope.drawEnemyArt(
         PlaneEnemyType.BOMBER -> drawBomberArt(r, palette)
         PlaneEnemyType.SNIPER -> drawSniperArt(r, palette)
         PlaneEnemyType.BOSS -> drawBossArt(r, phase, palette, PlaneBossKind.STANDARD)
+        PlaneEnemyType.BOSS2 -> drawBoss2Art(r, phase, palette)
     }
 }
 
@@ -970,6 +971,110 @@ private fun DrawScope.drawBossArt(
             Color.Black.copy(alpha = 0.28f),
             Offset((hx - 0.5f) * r * 0.8f, (hy - 0.5f) * r * 0.9f),
             Offset((hx - 0.5f) * r * 0.5f, (hy - 0.2f) * r * 0.9f),
+            strokeWidth = r * 0.03f,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------
+// 空中母舰（BOSS2）：气囊 + 吊舱 + 侧炮塔座的飞艇轮廓，与主力舰（战机造型）区分
+// ---------------------------------------------------------------------
+
+/**
+ * 侧炮塔座（±0.60r, +0.34r）与核心舱（0, +0.24r）锚点与 drawBossDynamic 的动态部件
+ * （旋转炮塔 / 核心辉光）一致；阶段越高损伤纹越密（与主力舰同款处理）。
+ */
+private fun DrawScope.drawBoss2Art(
+    r: Float,
+    phase: Int,
+    p: PlaneEnemyPalette,
+) {
+    val outline = Stroke(r * 0.05f)
+    val coreColor =
+        when (phase.coerceIn(0, 2)) {
+            0 -> Color(0xFF7FE3F2)
+            1 -> Color(0xFFFFD54F)
+            else -> Color(0xFFFF5252)
+        }
+    // 尾部安定翼（朝上，先画被气囊盖住根部）
+    for (side in intArrayOf(-1, 1)) {
+        PlaneArt.path.reset()
+        PlaneArt.path.moveTo(side * r * 0.30f, -r * 0.62f)
+        PlaneArt.path.lineTo(side * r * 0.68f, -r * 1.00f)
+        PlaneArt.path.lineTo(side * r * 0.12f, -r * 0.78f)
+        PlaneArt.path.close()
+        drawPath(PlaneArt.path, p.panel)
+        drawPath(PlaneArt.path, p.dark, style = outline)
+    }
+    // 气囊（主浮力体，横置椭圆）+ 纵向蒙皮分瓣线
+    drawOval(
+        color = p.body,
+        topLeft = Offset(-r * 1.02f, -r * 0.78f),
+        size = Size(r * 2.04f, r * 1.10f),
+    )
+    drawOval(
+        color = p.dark,
+        topLeft = Offset(-r * 1.02f, -r * 0.78f),
+        size = Size(r * 2.04f, r * 1.10f),
+        style = outline,
+    )
+    for (i in -1..1) {
+        drawLine(
+            p.dark.copy(alpha = 0.55f),
+            Offset(i * r * 0.34f, -r * 0.74f),
+            Offset(i * r * 0.34f, r * 0.28f),
+            strokeWidth = r * 0.03f,
+        )
+    }
+    // 气囊头部高光
+    drawOval(
+        p.panel.copy(alpha = 0.85f),
+        topLeft = Offset(-r * 0.72f, -r * 0.66f),
+        size = Size(r * 0.80f, r * 0.30f),
+    )
+    // 悬挂索
+    for (side in intArrayOf(-1, 1)) {
+        drawLine(p.dark, Offset(side * r * 0.42f, r * 0.08f), Offset(side * r * 0.34f, r * 0.40f), strokeWidth = r * 0.03f)
+    }
+    // 吊舱（指挥舱，朝下）
+    drawRoundRect(
+        color = p.panel,
+        topLeft = Offset(-r * 0.42f, r * 0.30f),
+        size = Size(r * 0.84f, r * 0.52f),
+        cornerRadius = CornerRadius(r * 0.16f),
+    )
+    drawRoundRect(
+        color = p.dark,
+        topLeft = Offset(-r * 0.42f, r * 0.30f),
+        size = Size(r * 0.84f, r * 0.52f),
+        cornerRadius = CornerRadius(r * 0.16f),
+        style = outline,
+    )
+    // 吊舱观察窗
+    for (i in 0 until 3) {
+        drawCircle(Color(0xFF243244), r * 0.06f, Offset(-r * 0.22f + i * r * 0.22f, r * 0.48f))
+    }
+    // 侧炮塔座（动态旋转炮塔的底座，锚点与 drawBossDynamic 一致）
+    for (side in intArrayOf(-1, 1)) {
+        drawCircle(p.body, r * 0.14f, Offset(side * r * 0.60f, r * 0.34f))
+        drawCircle(p.dark, r * 0.08f, Offset(side * r * 0.60f, r * 0.34f))
+    }
+    // 核心舱（动态辉光覆在其上，锚点同 drawBossDynamic）
+    drawCircle(p.dark, r * 0.26f, Offset(0f, r * 0.24f))
+    drawCircle(coreColor.copy(alpha = 0.45f), r * 0.20f, Offset(0f, r * 0.24f))
+    drawCircle(Color(0xFF121A24), r * 0.13f, Offset(0f, r * 0.24f))
+    // 航行灯（左红右绿）
+    drawCircle(Color(0xFFFF5252), r * 0.05f, Offset(-r * 0.98f, -r * 0.28f))
+    drawCircle(Color(0xFF69F0AE), r * 0.05f, Offset(r * 0.98f, -r * 0.28f))
+    // 损伤纹（随阶段加深）
+    val damage = phase + 1
+    for (i in 0 until damage * 2) {
+        val hx = planeHash01(i, 71 + phase * 13)
+        val hy = planeHash01(i, 97 + phase * 17)
+        drawLine(
+            Color.Black.copy(alpha = 0.28f),
+            Offset((hx - 0.5f) * r * 1.6f, -r * 0.62f + hy * r * 0.8f),
+            Offset((hx - 0.5f) * r * 1.1f, -r * 0.42f + hy * r * 0.8f),
             strokeWidth = r * 0.03f,
         )
     }
