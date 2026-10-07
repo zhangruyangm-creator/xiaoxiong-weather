@@ -647,12 +647,14 @@ internal fun gomokuChooseAiMove(
             work[move] = GOMOKU_EMPTY
             return move
         }
+        // 根节点把当前 bestScore 作为 alpha 传入：fail-soft 下搜得 <= alpha 的候选
+        // 不优于当前最佳，可安全跳过其剩余子树；搜得 > alpha 的分值仍是精确值。
         val score =
             gomokuMinimax(
                 work,
                 difficulty.searchDepth - 1,
                 GOMOKU_BLACK,
-                Int.MIN_VALUE / 4,
+                bestScore,
                 Int.MAX_VALUE / 4,
                 difficulty.topMoves,
                 radius,
