@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.floor
 
 class LocationHelper(
     private val context: Context,
@@ -661,13 +662,14 @@ class LocationHelper(
         return cleanPlace(match)
     }
 
-    private fun gridKey(
+    internal fun gridKey(
         lat: Double,
         lon: Double,
     ): String {
-        // ≈1km 网格，同区反复定位可复用缓存
-        val gLat = (lat * 100.0).toInt()
-        val gLon = (lon * 100.0).toInt()
+        // ≈1km 网格，同区反复定位可复用缓存；floor 保证负纬度/负经度与正半轴一致分格
+        // （截断向零取整会让负半轴整体偏移半格）
+        val gLat = floor(lat * 100.0).toInt()
+        val gLon = floor(lon * 100.0).toInt()
         return "$gLat,$gLon"
     }
 

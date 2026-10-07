@@ -2,8 +2,10 @@ package com.xiaoxiong.weather.data
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * 同 key 并发的 single-flight：首个调用执行 [run] 的 block，其余等待同一结果；
@@ -43,8 +45,12 @@ internal class SingleFlight<K, V> {
             deferred.completeExceptionally(e)
             throw e
         } finally {
-            lock.withLock {
-                if (inFlight[key] === deferred) inFlight.remove(key)
+            // 清理必须不可取消：owner 已取消时若 withLock 恰逢他人持锁需要挂起，
+            // 可取消上下文会立即抛 CancellationException，in-flight 条目将永久残留
+            withContext(NonCancellable) {
+                lock.withLock {
+                    if (inFlight[key] === deferred) inFlight.remove(key)
+                }
             }
         }
     }

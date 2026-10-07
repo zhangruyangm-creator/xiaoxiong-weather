@@ -63,10 +63,20 @@ class MetNorwayFetcherTest {
 
     @Test
     fun approximateZone_usesLongitudeBasedOffset() {
-        assertEquals("UTC+08:00", approximateZone(116.4074).id)
-        assertEquals("UTC+09:00", approximateZone(139.7).id)
+        // 15 分钟粒度：北京经度真太阳时 +7:45，东京圈 +9:15
+        assertEquals("UTC+07:45", approximateZone(116.4074).id)
+        assertEquals("UTC+09:15", approximateZone(139.7).id)
         assertEquals("UTC-05:00", approximateZone(-74.0).id)
         assertEquals("UTC", approximateZone(-0.1).id)
+    }
+
+    @Test
+    fun approximateZone_quarterHourGranularity_coversNonWholeHourOffsets() {
+        // 半/45 分钟时区：整点近似会偏 15–45 分钟
+        assertEquals("UTC+09:30", approximateZone(142.5).id) // 阿德莱德 +9:30 时区中央经线
+        assertEquals("UTC+05:45", approximateZone(85.32).id) // 加德满都（东经 85.32°）+5:45
+        assertEquals("UTC+03:30", approximateZone(51.39).id) // 德黑兰（东经 51.39°）+3:30
+        assertEquals("UTC-03:30", approximateZone(-52.5).id) // 西经半时区（纽芬兰 -3:30）
     }
 
     @Test

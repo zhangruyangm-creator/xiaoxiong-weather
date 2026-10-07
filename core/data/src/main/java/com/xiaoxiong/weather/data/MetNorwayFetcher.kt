@@ -202,12 +202,15 @@ internal fun formatLocal(
 ): String = instant.atZone(zone).toLocalDateTime().format(metLocalFormatter)
 
 /**
- * 按经度近似时区（每 15° 一小时）。降级路径拿不到城市 IANA 时区，
+ * 按经度近似时区（15° 一小时，按 15 分钟粒度取整）。降级路径拿不到城市 IANA 时区，
  * 近似值足以保证小时序列与 [WeatherSnapshot.timezone] 自洽；夏令时地区会有偏差。
  */
 internal fun approximateZone(longitude: Double): ZoneId {
-    val offsetHours = (longitude / 15.0).roundToInt().coerceIn(-14, 14)
-    return ZoneId.ofOffset("UTC", ZoneOffset.ofHours(offsetHours))
+    // 先换算成总分钟数，再四舍五入到 15 的倍数：
+    // 覆盖 +9:30（阿德莱德）、+5:45（加德满都）、+3:30（德黑兰）等非整点时区
+    val offsetMinutes = ((longitude / 15.0 * 60) / 15.0).roundToInt() * 15
+    val clampedMinutes = offsetMinutes.coerceIn(-14 * 60, 14 * 60)
+    return ZoneId.ofOffset("UTC", ZoneOffset.ofTotalSeconds(clampedMinutes * 60))
 }
 
 /**
@@ -215,7 +218,7 @@ internal fun approximateZone(longitude: Double): ZoneId {
  * 1. [City.timezone]（Open-Meteo 地理编码返回的 IANA 时区）；
  * 2. 中国城市固定 Asia/Shanghai——中国横跨五个地理时区但统一使用北京时间，
  *    按经度近似会让西部（如乌鲁木齐）偏 2 小时；
- * 3. 其余按经度近似（每 15° 一小时）。
+ * 3. 其余按经度近似（15° 一小时，15 分钟粒度）。
  */
 internal fun resolveZone(city: City): ZoneId {
     city.timezone
