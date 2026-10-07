@@ -326,6 +326,9 @@ class PoolGame {
         val pad = 26f
         val usableW = width - pad * 2f
         val usableH = height - pad * 2f
+        // 分屏/浮窗把窗口压到小于双侧 padding 时缩放为负/0：忽略本次尺寸，保留上一次
+        // 有效变换（首次则保持初始值），避免 toTableX/toTableY 按负缩放做输入映射。
+        if (usableW <= 0f || usableH <= 0f) return
         val scale = min(usableW / table.width, usableH / table.height)
         viewScale = scale
         viewOffsetX = (width - table.width * scale) * 0.5f

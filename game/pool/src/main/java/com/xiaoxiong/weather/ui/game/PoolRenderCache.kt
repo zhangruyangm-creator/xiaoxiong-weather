@@ -344,12 +344,18 @@ internal object PoolTableLayerCache {
             i--
         }
 
-        val bitmap = ImageBitmap(w, h)
-        // 用原始浮点 size 布局，保证坐标与直接绘制一致；位图取 ceil 仅多出边缘空像素。
-        CanvasDrawScope().draw(density, layoutDirection, Canvas(bitmap), size) {
-            drawPoolTableStatic(game, style, isDay)
-        }
+        // 先淘汰最旧再分配：限制常驻位图数量；分配 / 烘焙失败（OOM 等）返回 null，
+        // 调用方（drawPoolTable）回退直接绘制，不影响可玩性。
         if (entries.size >= MAX_ENTRIES) entries.removeAt(0)
+        val bitmap =
+            runCatching {
+                ImageBitmap(w, h).also { bmp ->
+                    // 用原始浮点 size 布局，保证坐标与直接绘制一致；位图取 ceil 仅多出边缘空像素。
+                    CanvasDrawScope().draw(density, layoutDirection, Canvas(bmp), size) {
+                        drawPoolTableStatic(game, style, isDay)
+                    }
+                }
+            }.getOrNull() ?: return null
         entries.add(PoolTableLayer(bitmap, key))
         return entries.last()
     }

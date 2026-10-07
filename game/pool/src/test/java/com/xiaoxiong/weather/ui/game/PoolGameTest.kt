@@ -183,6 +183,39 @@ class PoolGameTest {
     }
 
     @Test
+    fun resize_tinyWindow_keepsPreviousValidTransform() {
+        val game = newGame() // resize(420f, 820f)
+        val scaleBefore = game.viewScale
+        val offsetXBefore = game.viewOffsetX
+        val offsetYBefore = game.viewOffsetY
+        assertTrue("前置：有效缩放为正", scaleBefore > 0f)
+
+        // 窗口宽/高小于双侧 padding（52px）：usableW/usableH 为负，不得按负缩放更新变换
+        game.resize(10f, 10f)
+        assertEquals(scaleBefore, game.viewScale, 0f)
+        assertEquals(offsetXBefore, game.viewOffsetX, 0f)
+        assertEquals(offsetYBefore, game.viewOffsetY, 0f)
+
+        // 只压一边同样忽略
+        game.resize(420f, 20f)
+        assertEquals(scaleBefore, game.viewScale, 0f)
+
+        // 窗口恢复后正常更新
+        game.resize(420f, 820f)
+        assertEquals(scaleBefore, game.viewScale, 1e-6f)
+    }
+
+    @Test
+    fun resize_tinyWindowBeforeAnyValidResize_neverProducesNonPositiveScale() {
+        // 首次 resize 就是极小窗口：保持初始 viewScale=1，toTableX 不会按 0/负缩放映射
+        val game = PoolGame()
+        game.resize(30f, 30f)
+        assertTrue("viewScale 必须保持为正", game.viewScale > 0f)
+        val mapped = game.toTableX(15f)
+        assertTrue("输入映射不得产生非有限值", mapped.isFinite())
+    }
+
+    @Test
     fun tryPlaceCue_rejectsOutOfBounds() {
         val game = newGame()
         game.startMatch(PoolSide.PLAYER, seed = 6L)
