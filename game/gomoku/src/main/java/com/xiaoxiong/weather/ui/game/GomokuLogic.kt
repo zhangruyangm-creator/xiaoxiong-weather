@@ -247,6 +247,15 @@ private fun gomokuAnalyzeLine(
     return count to open
 }
 
+// ── 分值量纲约定 ──
+// 搜索结果中的赢棋分 = ±([GOMOKU_WIN_BASE] + 剩余深度 × [GOMOKU_WIN_DEPTH_STEP])：
+// 大基数保证「确定赢棋」恒优于任何叶子评估分，深度衰减让 AI 偏好最快取胜（余深越大分越高）。
+// 叶子评估分经 [GOMOKU_EVAL_CAP] 限幅，恒小于赢棋分基数，内部节点赢棋分不会被评估分超过。
+// gomokuMoveHeuristic 的即时赢棋分（500_000）只是候选排序启发式，不进入搜索结果，不在此量纲内。
+internal const val GOMOKU_WIN_BASE = 10_000_000
+internal const val GOMOKU_WIN_DEPTH_STEP = 10_000
+internal const val GOMOKU_EVAL_CAP = 9_000_000
+
 internal fun gomokuMoveHeuristic(
     board: IntArray,
     index: Int,
@@ -256,6 +265,7 @@ internal fun gomokuMoveHeuristic(
     board[index] = color
     if (gomokuWinAt(board, index, color)) {
         board[index] = GOMOKU_EMPTY
+        // 仅用于候选排序的启发式分值（不进入搜索结果，量纲与搜索赢棋分无关）
         return 500_000
     }
     val row = gomokuRow(index)
@@ -263,14 +273,20 @@ internal fun gomokuMoveHeuristic(
     var score = 0
     // 越靠中心越好：15×15 中心(7,7) 约 +14，边角接近 0
     score += (GOMOKU_SIZE - 1 - abs(row - GOMOKU_SIZE / 2) - abs(col - GOMOKU_SIZE / 2))
-    // 叉杀（活四 / 双四）识别：复用下面逐轴分析的结果（cnt>=4 时开度即其成五点数量），
-    // 避免在评估热路径里再做整轮 gomokuFiveThreatsThrough 全盘扫描。
+    // 叉杀（活四 / 双四 / 跳四）识别：复用逐轴分析结果（cnt>=4 时开度即其成五点数量）；
+    // 跳四（XXX_X / XX_XX 型）沿轴连续子 cnt<=3，成五点在空档，analyzeLine 统计不到，
+    // 故 cnt==3 且双开时再用 gomokuFiveThreatsThrough 补一次精确探测（此时 board[index] 已置为
+    // color，该函数语义即「落子 index 后过 index 四轴上的成五点数」，与跳四判定匹配）。
     var myThreats = 0
     for (d in GOMOKU_DIRS.indices step 2) {
         val dr = GOMOKU_DIRS[d]
         val dc = GOMOKU_DIRS[d + 1]
         val (cnt, open) = gomokuAnalyzeLine(board, row, col, dr, dc, color)
-        if (cnt >= 4) myThreats += open
+        if (cnt >= 4) {
+            myThreats += open
+        } else if (cnt == 3 && open == 2 && myThreats < 2) {
+            if (gomokuFiveThreatsThrough(board, index, color, 1) > 0) myThreats += 1
+        }
         score += gomokuLineScore(cnt, open)
     }
     if (myThreats >= 2) score += 80_000
@@ -285,7 +301,11 @@ internal fun gomokuMoveHeuristic(
             val dr = GOMOKU_DIRS[d]
             val dc = GOMOKU_DIRS[d + 1]
             val (cnt, open) = gomokuAnalyzeLine(board, row, col, dr, dc, opp)
-            if (cnt >= 4) oppThreats += open
+            if (cnt >= 4) {
+                oppThreats += open
+            } else if (cnt == 3 && open == 2 && oppThreats < 2) {
+                if (gomokuFiveThreatsThrough(board, index, opp, 1) > 0) oppThreats += 1
+            }
             score += gomokuLineScore(cnt, open) * 9 / 10
         }
         if (oppThreats >= 2) score += 70_000
@@ -304,7 +324,8 @@ internal fun gomokuEvaluateBoard(
         sum += gomokuMoveHeuristic(board, idx, forColor)
         sum -= gomokuMoveHeuristic(board, idx, gomokuOpponent(forColor)) * 95 / 100
     }
-    return sum
+    // 多杀点局面的求和可超百万级；限幅保证叶子评估分恒低于搜索赢棋分基数（GOMOKU_WIN_BASE）
+    return sum.coerceIn(-GOMOKU_EVAL_CAP, GOMOKU_EVAL_CAP)
 }
 
 internal fun gomokuRankedMoves(
@@ -669,7 +690,8 @@ private fun gomokuMinimax(
             board[move] = GOMOKU_WHITE
             if (gomokuWinAt(board, move, GOMOKU_WHITE)) {
                 board[move] = GOMOKU_EMPTY
-                return 500_000
+                // 大基数 + 深度衰减：余深越大（赢得越快）分越高，且恒高于任何叶子评估分
+                return GOMOKU_WIN_BASE + depth * GOMOKU_WIN_DEPTH_STEP
             }
             val score = gomokuMinimax(board, depth - 1, GOMOKU_BLACK, a, b, topMoves, radius)
             board[move] = GOMOKU_EMPTY
@@ -684,7 +706,7 @@ private fun gomokuMinimax(
         board[move] = GOMOKU_BLACK
         if (gomokuWinAt(board, move, GOMOKU_BLACK)) {
             board[move] = GOMOKU_EMPTY
-            return -500_000
+            return -(GOMOKU_WIN_BASE + depth * GOMOKU_WIN_DEPTH_STEP)
         }
         val score = gomokuMinimax(board, depth - 1, GOMOKU_WHITE, a, b, topMoves, radius)
         board[move] = GOMOKU_EMPTY

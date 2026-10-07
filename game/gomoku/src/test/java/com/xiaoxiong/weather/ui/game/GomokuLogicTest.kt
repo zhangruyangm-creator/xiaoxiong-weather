@@ -172,6 +172,112 @@ class GomokuLogicTest {
     }
 
     @Test
+    fun moveHeuristic_rewardsJumpFourFork() {
+        // 跳四回归：落子 (7,7) 后横向 (7,5)(7,6)(7,7)_(7,9)、纵向 (5,7)(6,7)(7,7)_(9,7)
+        // 均为 XXX_X 型跳四（沿轴连续子 cnt=3，成五点在空档 (7,8)/(8,7)）。
+        // analyzeLine 的 cnt>=4 近似统计不到跳四，须由 fiveThreatsThrough 补探 → 双跳四应得叉杀加成。
+        val board = gomokuInitialBoard()
+        for ((r, c) in listOf(7 to 5, 7 to 6, 7 to 9, 5 to 7, 6 to 7, 9 to 7)) {
+            board[gomokuIndex(r, c)] = GOMOKU_WHITE
+        }
+        val jumpFork = gomokuMoveHeuristic(board, gomokuIndex(7, 7), GOMOKU_WHITE)
+        assertTrue("双跳四应获得 >=80000 的叉杀加成，实际:$jumpFork", jumpFork >= 80_000)
+
+        // 对照：普通双活三（无跳四空档）不应触发叉杀加成
+        val plain = gomokuInitialBoard()
+        for ((r, c) in listOf(7 to 5, 7 to 6, 5 to 7, 6 to 7)) {
+            plain[gomokuIndex(r, c)] = GOMOKU_WHITE
+        }
+        val plainFork = gomokuMoveHeuristic(plain, gomokuIndex(7, 7), GOMOKU_WHITE)
+        assertTrue("普通双活三不应获得叉杀加成，实际:$plainFork", plainFork < 80_000)
+    }
+
+    @Test
+    fun search_rootAlphaPassing_matchesPureMinimaxReference() {
+        // 根节点 alpha 传递正确性：带传递的 gomokuChooseAiMove 必须与无剪枝纯 minimax
+        // 参考实现（同候选/同深度/同评估/同赢棋分量纲）选出相同最优着（fail-soft 等价性）。
+        val positions =
+            listOf(
+                // 局面 1：黑白缠斗的中局
+                gomokuInitialBoard().apply {
+                    for ((r, c) in listOf(7 to 7, 7 to 8, 6 to 7, 8 to 8)) this[gomokuIndex(r, c)] = GOMOKU_BLACK
+                    for ((r, c) in listOf(6 to 6, 8 to 7, 7 to 6)) this[gomokuIndex(r, c)] = GOMOKU_WHITE
+                },
+                // 局面 2：更拥挤、含威胁的中局
+                gomokuInitialBoard().apply {
+                    for ((r, c) in listOf(7 to 5, 7 to 6, 6 to 6, 8 to 7, 9 to 7)) this[gomokuIndex(r, c)] = GOMOKU_BLACK
+                    for ((r, c) in listOf(7 to 7, 6 to 5, 5 to 6, 8 to 8, 9 to 9, 10 to 7)) this[gomokuIndex(r, c)] =
+                        GOMOKU_WHITE
+                },
+            )
+        for (board in positions) {
+            for (difficulty in listOf(GomokuDifficulty.NORMAL, GomokuDifficulty.HARD)) {
+                val expected = referenceChooseMove(board.copyOf(), difficulty)
+                val actual = gomokuChooseAiMove(board.copyOf(), difficulty)
+                assertEquals("根节点 alpha 传递改变了最优着（$difficulty）", expected, actual)
+            }
+        }
+    }
+
+    // ── 无剪枝纯 minimax 参考实现：复刻 gomokuMinimax 结构，仅去掉 alpha-beta 剪枝 ──
+    private fun referenceMinimax(
+        board: IntArray,
+        depth: Int,
+        turn: Int,
+        topMoves: Int,
+        radius: Int,
+    ): Int {
+        if (depth <= 0) return gomokuEvaluateBoard(board, GOMOKU_WHITE, radius)
+        val moves = gomokuRankedMoves(board, turn, topMoves, radius)
+        if (moves.isEmpty()) return gomokuEvaluateBoard(board, GOMOKU_WHITE, radius)
+        var best = if (turn == GOMOKU_WHITE) Int.MIN_VALUE / 4 else Int.MAX_VALUE / 4
+        for (move in moves) {
+            board[move] = turn
+            val score =
+                if (gomokuWinAt(board, move, turn)) {
+                    board[move] = GOMOKU_EMPTY
+                    val win = GOMOKU_WIN_BASE + depth * GOMOKU_WIN_DEPTH_STEP
+                    if (turn == GOMOKU_WHITE) win else -win
+                } else {
+                    val s = referenceMinimax(board, depth - 1, gomokuOpponent(turn), topMoves, radius)
+                    board[move] = GOMOKU_EMPTY
+                    s
+                }
+            best = if (turn == GOMOKU_WHITE) maxOf(best, score) else minOf(best, score)
+        }
+        return best
+    }
+
+    /** 复刻 gomokuChooseAiMove 的搜索路径（非 VCF 档位），但根节点全窗 + 内部无剪枝。 */
+    private fun referenceChooseMove(
+        board: IntArray,
+        difficulty: GomokuDifficulty,
+    ): Int? {
+        gomokuFindImmediateWin(board, GOMOKU_WHITE)?.let { return it }
+        gomokuFindImmediateWin(board, GOMOKU_BLACK)?.let { return it }
+        val radius = difficulty.searchRadius
+        val ranked = gomokuRankedMoves(board, GOMOKU_WHITE, difficulty.topMoves, radius)
+        if (ranked.isEmpty()) return null
+        var bestScore = Int.MIN_VALUE / 4
+        var best = ranked.first()
+        val work = board.copyOf()
+        for (move in ranked) {
+            work[move] = GOMOKU_WHITE
+            if (gomokuWinAt(work, move, GOMOKU_WHITE)) {
+                work[move] = GOMOKU_EMPTY
+                return move
+            }
+            val score = referenceMinimax(work, difficulty.searchDepth - 1, GOMOKU_BLACK, difficulty.topMoves, radius)
+            work[move] = GOMOKU_EMPTY
+            if (score > bestScore) {
+                bestScore = score
+                best = move
+            }
+        }
+        return best
+    }
+
+    @Test
     fun expert_blocksOpponentDoubleThreeFork() {
         val board = gomokuInitialBoard()
         for ((r, c) in listOf(7 to 5, 7 to 6, 5 to 7, 6 to 7)) {
