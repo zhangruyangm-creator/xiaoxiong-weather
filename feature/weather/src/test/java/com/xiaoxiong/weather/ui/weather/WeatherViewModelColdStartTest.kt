@@ -273,7 +273,11 @@ class WeatherViewModelColdStartTest {
     fun onAppForeground_coldStartSkipsOnce_thenQuietRefreshes() =
         runTest {
             val fetcher = RecordingFetcher()
-            val vm = createTestViewModel(fetcher).vm
+            val vm =
+                createTestViewModel(
+                    fetcher,
+                    nowEpochMs = { testScheduler.currentTime + 1_000_000L },
+                ).vm
             vm.ensureInitialLoad()
             advanceUntilIdle()
             val callsAfterInitial = fetcher.weatherCallCount
@@ -284,7 +288,9 @@ class WeatherViewModelColdStartTest {
             runCurrent()
             assertEquals(callsAfterInitial, fetcher.weatherCallCount)
 
-            // 之后每次回前台静默刷新
+            // 之后回前台静默刷新；去重基准已改为「上次取数完成时刻」，
+            // 先越过 5s 窗口，保证这次回前台立即刷新而不是挂起补发
+            testScheduler.advanceTimeBy(6_000)
             vm.onAppForeground()
             runCurrent()
             assertTrue(fetcher.weatherCallCount > callsAfterInitial)

@@ -111,6 +111,7 @@ class WeatherViewModelSelectCityTest {
                     FakeWeatherCache(),
                     RecordingLocationSession(),
                     networkMonitor = network,
+                    nowEpochMs = { testScheduler.currentTime + 1_000_000L },
                 ).vm
 
             vm.selectCity(city)

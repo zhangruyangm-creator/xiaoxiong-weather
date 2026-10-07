@@ -33,7 +33,12 @@ class WeatherViewModelQuietRefreshTest {
             val city = WeatherFixtures.city("济南")
             val fetcher = RecordingFetcher()
             val requests = MutableSharedFlow<Unit>()
-            val vm = createTestViewModel(fetcher, quietRefreshRequests = requests).vm
+            val vm =
+                createTestViewModel(
+                    fetcher,
+                    quietRefreshRequests = requests,
+                    nowEpochMs = { testScheduler.currentTime + 1_000_000L },
+                ).vm
 
             vm.selectCity(city)
             advanceUntilIdle()
@@ -179,6 +184,58 @@ class WeatherViewModelQuietRefreshTest {
             assertEquals(4, fetcher.weatherCallCount)
             assertEquals(
                 40.0,
+                vm.uiState.value.weather
+                    ?.current
+                    ?.temperatureC,
+            )
+        }
+
+    @Test
+    fun quietRefreshRequest_duringSlowRefresh_noImmediateReplayWhenLoadEnds() =
+        runTest {
+            val city = WeatherFixtures.city("济南")
+            val gate = CompletableDeferred<WeatherSnapshot>()
+            var served = 0
+            val fetcher =
+                RecordingFetcher(
+                    weatherBlock = { c ->
+                        served++
+                        if (served == 1) gate.await() else snapshotFor(c, temp = 25.0)
+                    },
+                )
+            val requests = MutableSharedFlow<Unit>()
+            val vm =
+                createTestViewModel(
+                    fetcher,
+                    quietRefreshRequests = requests,
+                    nowEpochMs = { testScheduler.currentTime + 1_000_000L },
+                ).vm
+
+            // 可见加载的慢刷新：fetch 超过 5s 去重窗口才完成
+            vm.selectCity(city)
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.isLoadingWeather)
+            assertEquals(1, fetcher.weatherCallCount)
+
+            // 慢刷新期间的静默信号：置 pending，等 loading 结束
+            requests.emit(Unit)
+            assertEquals(1, fetcher.weatherCallCount)
+
+            // 把取数完成时刻推到去重窗口之外（>5s）
+            testScheduler.advanceTimeBy(6_000)
+            gate.complete(snapshotFor(city, temp = 20.0))
+            runCurrent()
+
+            // 基准 = 取数完成时刻：loading 结束边沿窗口重新起算，不再立即补打一轮；
+            // （旧行为按取数开始计时，此处会立即重复刷新一次）
+            assertFalse(vm.uiState.value.isLoadingWeather)
+            assertEquals(1, fetcher.weatherCallCount)
+
+            // 边沿信号不丢：窗口（自完成时刻起算）过期后仍只补发一次
+            advanceUntilIdle()
+            assertEquals(2, fetcher.weatherCallCount)
+            assertEquals(
+                25.0,
                 vm.uiState.value.weather
                     ?.current
                     ?.temperatureC,

@@ -161,7 +161,11 @@ class WeatherViewModel(
      */
     private val weatherPublishSeq = AtomicInteger(0)
 
-    /** 上一次发起天气请求的墙钟时间；用于静默刷新去重，防止多来源叠加重复拉取 */
+    /**
+     * 静默刷新去重基准（墙钟）：[refresh] 在取数发起时写入（挡住静默在途期间的叠加信号），
+     * [publishWeather] 在快照成功发布（取数完成）时刷新为完成时刻——窗口按「完成时刻」起算，
+     * >5s 慢刷新期间被拦截的静默信号不会在 loading 结束边沿被判过期而立即补打一轮。
+     */
     private var lastRefreshAtEpochMs = 0L
 
     /** 静默刷新去重窗口：窗口内同城静默刷新直接跳过 */
@@ -606,6 +610,8 @@ class WeatherViewModel(
             pendingQuietRefreshJob?.cancel()
             pendingQuietRefreshJob = null
         }
+        // 取数发起即占位基准：静默刷新不显示 loading，在途期间靠它挡住叠加信号；
+        // 取数完成后由 publishWeather 把基准改写为完成时刻
         lastRefreshAtEpochMs = now
         if (city != null) {
             // 下拉/自动刷新只重拉天气，复用已有坐标；完整 GPS 留给右上角「定位」
@@ -739,6 +745,12 @@ class WeatherViewModel(
             if (publishSeq != weatherPublishSeq.get()) return@launch
             // 发布目标已不是当前选中城市（切城取消不到本协程）时直接丢弃
             if (_uiState.value.selectedCity?.isSamePlace(selectedCity) != true) return@launch
+            // 取数完成（网络成功或失败回退缓存）即把静默去重基准刷新到「完成时刻」：
+            // selectCity/定位直调与 refresh() 全部汇聚于此发布点，慢刷新结束后窗口重新起算，
+            // loading 结束边沿的 pending 静默信号不会被判过期而立即补打一轮
+            if (!isLoadingWeather) {
+                lastRefreshAtEpochMs = deps.nowEpochMs()
+            }
             val shown = presented.snapshot
             if (updateIcon) {
                 presentationEffects.scheduleLauncherIcon(
