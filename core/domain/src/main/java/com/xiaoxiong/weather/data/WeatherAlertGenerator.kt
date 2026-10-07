@@ -71,8 +71,10 @@ object WeatherAlertGenerator {
                 .filterNot { WeatherCodes.isSnowCode(it.weatherCode) }
                 .maxOfOrNull { it.precipitationMm ?: 0.0 } ?: 0.0
         val soonRainWarning = WeatherCodes.isHeavyRainForecastWarning(futurePeakMm)
+        // 「只升不降」：今日累计档（daily WATCH）只抑制同级及以下预报；
+        // 未来峰值达 WARNING 时仍放行，由下方分支产出红色预警而非重复 WATCH
         val heavyRainSoon =
-            !heavyRainDaily &&
+            (!heavyRainDaily || soonRainWarning) &&
                 !WeatherCodes.isSnowCode(current.weatherCode) &&
                 WeatherCodes.isHeavyRainForecastPeak(futurePeakMm) &&
                 (!heavyRainNow || (soonRainWarning && !nowRainWarning))
@@ -114,8 +116,9 @@ object WeatherAlertGenerator {
                 futureSnowPeakMm,
                 futureSnowCode,
             )
+        // 与降雨同理：今日累计雪档只抑制同级预报，未来暴雪级峰值仍升红色预警
         val heavySnowSoon =
-            !heavySnowDaily &&
+            (!heavySnowDaily || soonSnowWarning) &&
                 WeatherCodes.isHeavySnowForecastPeak(futureSnowPeakMm, futureSnowCode) &&
                 (!heavySnowNow || (soonSnowWarning && !blizzardNow))
 

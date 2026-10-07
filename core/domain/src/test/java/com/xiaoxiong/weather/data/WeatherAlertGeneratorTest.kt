@@ -611,6 +611,141 @@ class WeatherAlertGeneratorTest {
     }
 
     @Test
+    fun heavyRainSoon_dailyWatchPlusFutureWarningPeak_stillEmitsWarning() {
+        // 今日累计已超 50mm 且当前仍 ≥0.5mm/h（触发 daily WATCH），未来 24h 有 ≥20mm/h
+        // 非雪峰值：daily 档不得吞掉未来的红色预警（「只升不降」）
+        val current =
+            WeatherFixtures.current(
+                time = "2026-08-02T18:00",
+                weatherCode = 63,
+                precipitationMm = 3.0,
+                precipitationRateMmPerHour = 3.0,
+            )
+        val hourly =
+            (0..23).map { hour ->
+                WeatherFixtures.hourly(
+                    "2026-08-02T%02d:00".format(hour),
+                    precipitationMm = if (hour <= 18) 3.0 else if (hour == 20) 22.0 else 0.0,
+                    precipProbability = if (hour == 20) 95 else 0,
+                )
+            }
+        val specs = WeatherAlertGenerator.specs(current, hourly, emptyList(), null)
+        // daily WATCH 保留
+        assertTrue(
+            specs.any {
+                it.kind == AlertKind.HEAVY_RAIN &&
+                    it.severity == AlertSeverity.WATCH &&
+                    it.titleRes == R.string.alert_heavy_rain_daily_title
+            },
+        )
+        // 未来峰值升级为红色预警，而非被 daily 档全量抑制
+        val soon = specs.first { it.kind == AlertKind.RAIN_SOON }
+        assertEquals(AlertSeverity.WARNING, soon.severity)
+        assertEquals(R.string.alert_heavy_rain_soon_warning_title, soon.titleRes)
+        assertEquals(R.string.alert_heavy_rain_soon_warning_msg, soon.messageRes)
+        assertEquals(22.0, soon.messageArg)
+    }
+
+    @Test
+    fun heavyRainSoon_dailyWatchPlusSubWarningPeak_staysSuppressed() {
+        // daily WATCH + 未来仅大雨级峰值（>4mm/h 但 <20mm/h 预警线）：
+        // 不重复发低级别提醒，只保留 daily WATCH
+        val current =
+            WeatherFixtures.current(
+                time = "2026-08-02T18:00",
+                weatherCode = 63,
+                precipitationMm = 3.0,
+                precipitationRateMmPerHour = 3.0,
+            )
+        val hourly =
+            (0..23).map { hour ->
+                WeatherFixtures.hourly(
+                    "2026-08-02T%02d:00".format(hour),
+                    precipitationMm = if (hour <= 18) 3.0 else if (hour == 20) 10.0 else 0.0,
+                    precipProbability = if (hour == 20) 90 else 0,
+                )
+            }
+        val specs = WeatherAlertGenerator.specs(current, hourly, emptyList(), null)
+        assertTrue(
+            specs.any {
+                it.kind == AlertKind.HEAVY_RAIN &&
+                    it.severity == AlertSeverity.WATCH &&
+                    it.titleRes == R.string.alert_heavy_rain_daily_title
+            },
+        )
+        assertFalse(specs.any { it.kind == AlertKind.RAIN_SOON })
+    }
+
+    @Test
+    fun heavySnowSoon_dailyWatchPlusFutureBlizzardPeak_stillEmitsWarning() {
+        // 今日累计雪量已达大雪量级（≥5mm）且仍在下雪（daily WATCH），未来有暴雪级峰值：
+        // daily 档不得吞掉未来的红色暴雪预警
+        val current =
+            WeatherFixtures.current(
+                time = "2026-01-10T12:00",
+                weatherCode = 71,
+                temperatureC = -4.0,
+                precipitationMm = 0.4,
+                precipitationRateMmPerHour = 0.4,
+            )
+        val hourly =
+            listOf(
+                WeatherFixtures.hourly("2026-01-10T08:00", precipitationMm = 2.0, weatherCode = 71),
+                WeatherFixtures.hourly("2026-01-10T09:00", precipitationMm = 2.0, weatherCode = 73),
+                WeatherFixtures.hourly("2026-01-10T10:00", precipitationMm = 1.5, weatherCode = 71),
+                WeatherFixtures.hourly("2026-01-10T11:00", precipitationMm = 1.0, weatherCode = 71),
+                WeatherFixtures.hourly("2026-01-10T12:00", precipitationMm = 0.4, weatherCode = 71),
+                WeatherFixtures.hourly("2026-01-10T15:00", precipitationMm = 6.0, weatherCode = 86),
+            )
+        val specs = WeatherAlertGenerator.specs(current, hourly, emptyList(), null)
+        // daily WATCH 保留
+        assertTrue(
+            specs.any {
+                it.kind == AlertKind.SNOW &&
+                    it.severity == AlertSeverity.WATCH &&
+                    it.titleRes == R.string.alert_heavy_snow_daily_title
+            },
+        )
+        // 未来暴雪峰值升级为红色预警
+        val soon = specs.first { it.kind == AlertKind.SNOW_SOON }
+        assertEquals(AlertSeverity.WARNING, soon.severity)
+        assertEquals(R.string.alert_blizzard_soon_warning_title, soon.titleRes)
+        assertEquals(R.string.alert_blizzard_soon_warning_msg, soon.messageRes)
+    }
+
+    @Test
+    fun heavySnowSoon_dailyWatchPlusSubWarningPeak_staysSuppressed() {
+        // daily WATCH + 未来仅大雪级峰值（达强降雪预报档但未达暴雪预警线）：
+        // 不重复发低级别提醒，只保留 daily WATCH
+        val current =
+            WeatherFixtures.current(
+                time = "2026-01-10T12:00",
+                weatherCode = 71,
+                temperatureC = -4.0,
+                precipitationMm = 0.4,
+                precipitationRateMmPerHour = 0.4,
+            )
+        val hourly =
+            listOf(
+                WeatherFixtures.hourly("2026-01-10T08:00", precipitationMm = 2.0, weatherCode = 71),
+                WeatherFixtures.hourly("2026-01-10T09:00", precipitationMm = 2.0, weatherCode = 73),
+                WeatherFixtures.hourly("2026-01-10T10:00", precipitationMm = 1.5, weatherCode = 71),
+                WeatherFixtures.hourly("2026-01-10T11:00", precipitationMm = 1.0, weatherCode = 71),
+                WeatherFixtures.hourly("2026-01-10T12:00", precipitationMm = 0.4, weatherCode = 71),
+                WeatherFixtures.hourly("2026-01-10T15:00", precipitationMm = 3.0, weatherCode = 73),
+            )
+        val specs = WeatherAlertGenerator.specs(current, hourly, emptyList(), null)
+        assertTrue(
+            specs.any {
+                it.kind == AlertKind.SNOW &&
+                    it.severity == AlertSeverity.WATCH &&
+                    it.titleRes == R.string.alert_heavy_snow_daily_title
+            },
+        )
+        assertFalse(specs.any { it.kind == AlertKind.SNOW_SOON })
+    }
+
+    @Test
     fun snowyRoad_afterModerateSnowWithinWindow() {
         val current =
             WeatherFixtures.current(
