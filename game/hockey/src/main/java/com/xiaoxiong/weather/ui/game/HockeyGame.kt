@@ -34,6 +34,15 @@ private const val CORNER_CONTACT_SPEED_MUL = 1.1f
 /** 对局快照 KEY：紧凑文本，仅存对局进行中的状态。 */
 private const val HOCKEY_SNAPSHOT_KEY = "hockey_snapshot_v1"
 
+/** 发球倒数正常上限（秒）：startMatch 的 2s「预备 + 倒数」为最大取值，坏档恢复据此钳制。 */
+private const val SERVE_TIMER_MAX = 2f
+
+/** 进球 / 击球闪光的正常上限：赋值即 1f 后按 dt 衰减，坏档恢复钳回 [0, 1]。 */
+private const val FLASH_MAX = 1f
+
+/** 装饰时间轴的恢复上限：坏档里有限但巨大的值会让 time += dt 失效（动画永冻），钳到一天内。 */
+private const val SNAPSHOT_TIME_MAX = 86400f
+
 /**
  * 快照表头固定字段数（其后紧跟难度名称的字符码，再跟可选拖尾字段：
  * paddleScaleBoth、matchDifficulty、5 个局中暂存设置 pending* 与场地主题 id；
@@ -601,14 +610,16 @@ class HockeyGame {
         aiReactionAge = 99f
         playerScore = header[1].toInt()
         aiScore = header[2].toInt()
-        serveTimer = header[3]
-        scoreFlash = header[4]
-        hitFlash = header[5]
+        // 坏档里有限但巨大的计时值能通过 finite 校验：发球倒数若不钳回正常上限，
+        // 恢复后倒数永远减不到 0（1e30 级每秒只减 dt）；闪光/装饰时间同理钳制。
+        serveTimer = header[3].coerceIn(0f, SERVE_TIMER_MAX)
+        scoreFlash = header[4].coerceIn(0f, FLASH_MAX)
+        hitFlash = header[5].coerceIn(0f, FLASH_MAX)
         bestWins = header[11].toInt().coerceAtLeast(0)
         matchWinner = Scorer.entries.getOrNull(header[12].toInt())
         resultSubmitted = header[13] != 0f
         lastScorer = Scorer.entries.getOrNull(header[14].toInt())
-        time = header[15]
+        time = header[15].coerceIn(0f, SNAPSHOT_TIME_MAX)
         trail.clear()
         trail.addAll(restoredTrail)
         phase = savedPhase

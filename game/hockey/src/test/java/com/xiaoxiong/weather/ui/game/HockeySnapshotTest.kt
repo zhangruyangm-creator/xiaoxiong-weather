@@ -306,6 +306,60 @@ class HockeySnapshotTest {
         assertTrue("恢复失败后坏档必须被清掉", prefs.stringOr(snapshotKey) == null)
     }
 
+    /**
+     * 坏档里「有限但巨大」的计时字段（1e30）能通过 finite 校验：发球倒数不钳回正常
+     * 上限的话，恢复后每秒只减 dt，倒数永远减不到 0（永不发球）；闪光同理永不熄灭。
+     */
+    @Test
+    fun restore_hugeFiniteTimers_clampedToSaneRange() {
+        val prefs = TestPrefs()
+        startedGame().saveSnapshot(prefs)
+        val groups = prefs.stringOr(snapshotKey)!!.split(';').toMutableList()
+        val header = groups[0].split(',').toMutableList()
+        header[0] = Phase.SERVE.ordinal.toString() // 回到发球倒数态，验证倒数能走完
+        header[3] = "1e30" // serveTimer
+        header[4] = "1e30" // scoreFlash
+        header[5] = "1e30" // hitFlash
+        header[15] = "1e30" // time
+        groups[0] = header.joinToString(",")
+        prefs.edit().putString(snapshotKey, groups.joinToString(";")).apply()
+
+        val restored = HockeyGame()
+        restored.resize(400f, 800f, 20f, 40f)
+        assertTrue("有限但巨大的计时字段不应整档拒绝", restored.restoreSnapshot(prefs))
+        assertEquals(Phase.SERVE, restored.phase)
+        assertEquals("发球倒数钳回正常上限（startMatch 的 2s）", 2.0f, restored.serveTimer, 1e-4f)
+        assertEquals("进球闪光钳回 [0,1]", 1f, restored.scoreFlash, 1e-4f)
+        assertEquals("击球闪光钳回 [0,1]", 1f, restored.hitFlash, 1e-4f)
+        assertTrue("装饰时间轴钳到一天内: ${restored.time}", restored.time in 0f..86400f)
+
+        // 钳制后的倒数能正常走完并发球（未钳制时 1e30 永远减不到 0）
+        restored.tick(2.1f)
+        assertEquals("发球倒数结束必须进入对局", Phase.PLAYING, restored.phase)
+    }
+
+    @Test
+    fun restore_negativeTimers_clampedToZero() {
+        val prefs = TestPrefs()
+        startedGame().saveSnapshot(prefs)
+        val groups = prefs.stringOr(snapshotKey)!!.split(';').toMutableList()
+        val header = groups[0].split(',').toMutableList()
+        header[3] = "-5" // serveTimer
+        header[4] = "-1" // scoreFlash
+        header[5] = "-1" // hitFlash
+        header[15] = "-100" // time
+        groups[0] = header.joinToString(",")
+        prefs.edit().putString(snapshotKey, groups.joinToString(";")).apply()
+
+        val restored = HockeyGame()
+        restored.resize(400f, 800f, 20f, 40f)
+        assertTrue(restored.restoreSnapshot(prefs))
+        assertEquals(0f, restored.serveTimer, 1e-4f)
+        assertEquals(0f, restored.scoreFlash, 1e-4f)
+        assertEquals(0f, restored.hitFlash, 1e-4f)
+        assertEquals(0f, restored.time, 1e-4f)
+    }
+
     @Test
     fun restore_resetsAiTargetToRestoredPosition() {
         val prefs = TestPrefs()

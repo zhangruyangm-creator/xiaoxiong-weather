@@ -160,12 +160,18 @@ internal object HockeyTableLayerCache {
             i--
         }
 
-        val bitmap = ImageBitmap(w, h)
-        // 用原始浮点 size 布局，保证坐标与直接绘制一致；位图取 ceil 仅多出边缘空像素
-        CanvasDrawScope().draw(density, layoutDirection, Canvas(bitmap), size) {
-            drawHockeyTableStatic(game, style, isDay)
-        }
+        // 先淘汰最旧再分配：限制常驻位图数量；分配 / 烘焙失败（OOM 等）返回 null，
+        // 调用方（drawHockeyWorld）回退直接绘制，不影响可玩性
         if (entries.size >= MAX_ENTRIES) entries.removeAt(0)
+        val bitmap =
+            runCatching {
+                ImageBitmap(w, h).also { bmp ->
+                    // 用原始浮点 size 布局，保证坐标与直接绘制一致；位图取 ceil 仅多出边缘空像素
+                    CanvasDrawScope().draw(density, layoutDirection, Canvas(bmp), size) {
+                        drawHockeyTableStatic(game, style, isDay)
+                    }
+                }
+            }.getOrNull() ?: return null
         entries.add(HockeyTableLayer(bitmap, key))
         return entries.last()
     }
@@ -220,10 +226,15 @@ internal object HockeySpriteCache {
         // 最外层投影椭圆右/下边缘到 1.48r：烘焙范围留到 1.55r，避免裁掉阴影
         val half = keyR * 1.55f
         val side = ceil(half * 2f).toInt().coerceAtLeast(2)
-        val bitmap = ImageBitmap(side, side)
-        CanvasDrawScope().draw(density, layoutDirection, Canvas(bitmap), Size(side.toFloat(), side.toFloat())) {
-            translate(half, half) { drawPaddleArt(keyR, palette) }
-        }
+        // 分配 / 烘焙失败（OOM 等）返回 null：调用方跳过精灵、保留其余直接绘制
+        val bitmap =
+            runCatching {
+                ImageBitmap(side, side).also { bmp ->
+                    CanvasDrawScope().draw(density, layoutDirection, Canvas(bmp), Size(side.toFloat(), side.toFloat())) {
+                        translate(half, half) { drawPaddleArt(keyR, palette) }
+                    }
+                }
+            }.getOrNull() ?: return null
         return add(HockeySprite(bitmap, half, KIND_PADDLE, keyR, paletteId))
     }
 
@@ -246,10 +257,15 @@ internal object HockeySpriteCache {
         }
         val half = keyR * 1.12f
         val side = ceil(half * 2f).toInt().coerceAtLeast(2)
-        val bitmap = ImageBitmap(side, side)
-        CanvasDrawScope().draw(density, layoutDirection, Canvas(bitmap), Size(side.toFloat(), side.toFloat())) {
-            translate(half, half) { drawPuckArt(keyR) }
-        }
+        // 分配 / 烘焙失败（OOM 等）返回 null：调用方跳过精灵、保留其余直接绘制
+        val bitmap =
+            runCatching {
+                ImageBitmap(side, side).also { bmp ->
+                    CanvasDrawScope().draw(density, layoutDirection, Canvas(bmp), Size(side.toFloat(), side.toFloat())) {
+                        translate(half, half) { drawPuckArt(keyR) }
+                    }
+                }
+            }.getOrNull() ?: return null
         return add(HockeySprite(bitmap, half, KIND_PUCK, keyR, 0))
     }
 
