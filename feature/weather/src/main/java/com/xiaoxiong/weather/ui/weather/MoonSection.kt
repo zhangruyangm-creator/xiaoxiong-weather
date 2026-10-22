@@ -26,9 +26,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xiaoxiong.weather.R
 import com.xiaoxiong.weather.data.City
+import com.xiaoxiong.weather.data.todayInSnapshotZone
+import com.xiaoxiong.weather.ui.rememberTodayEpochDay
 import com.xiaoxiong.weather.util.MoonAstronomy
 import com.xiaoxiong.weather.util.MoonPhaseCalculator
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -40,13 +41,15 @@ import kotlin.math.roundToInt
 /**
  * 七日页「月亮」卡：今日月相 + 月出/月落 + 下次满月/新月 + 未来七夜月相轨道。
  * 全部本地计算（见 [MoonPhaseCalculator] / [MoonAstronomy]），无网络。
+ * 「今天」取自 [rememberTodayEpochDay]，过夜回前台会刷新（与物候卡一致）。
  */
 @Composable
 internal fun MoonSection(
     city: City,
-    today: LocalDate,
     timezoneId: String? = city.timezone,
 ) {
+    val todayTick = rememberTodayEpochDay().value
+    val today = remember(todayTick, timezoneId) { todayInSnapshotZone(timezoneId) }
     val zone =
         remember(timezoneId) {
             runCatching { ZoneId.of(timezoneId ?: "UTC") }.getOrDefault(ZoneOffset.UTC)

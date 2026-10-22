@@ -87,6 +87,7 @@ object MoonPhaseCalculator {
     ): Long {
         val cycle = of(date).cycleFraction
         val days = ((target - cycle + 1.0) % 1.0) * SYNODIC_DAYS
-        return Math.round(days).coerceAtLeast(1L)
+        // 允许 0 天：当天正好是满月/新月时，"下次"就是今天
+        return Math.round(days).coerceAtLeast(0L)
     }
 }

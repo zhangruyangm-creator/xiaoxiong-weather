@@ -143,7 +143,6 @@ fun DailyPage(
                     item {
                         MoonSection(
                             city = weather.city,
-                            today = calendarToday,
                             timezoneId = weather.timezone ?: weather.city.timezone,
                         )
                     }
