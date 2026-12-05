@@ -73,9 +73,9 @@ class WeatherViewModelDebugModeTest {
             vm.exitDebugMode()
             advanceUntilIdle()
 
-            assertFalse(vm.uiState.value.debugEnabled)
-            assertEquals("已退出调试模式", vm.uiState.value.infoMessage)
+            awaitInfo(vm, "已退出调试模式")
             awaitTemperature(vm, 20.0)
+            assertFalse(vm.uiState.value.debugEnabled)
         }
 
     @Test
