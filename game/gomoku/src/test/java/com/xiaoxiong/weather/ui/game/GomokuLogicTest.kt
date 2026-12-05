@@ -205,9 +205,12 @@ class GomokuLogicTest {
                 },
                 // 局面 2：更拥挤、含威胁的中局
                 gomokuInitialBoard().apply {
-                    for ((r, c) in listOf(7 to 5, 7 to 6, 6 to 6, 8 to 7, 9 to 7)) this[gomokuIndex(r, c)] = GOMOKU_BLACK
-                    for ((r, c) in listOf(7 to 7, 6 to 5, 5 to 6, 8 to 8, 9 to 9, 10 to 7)) this[gomokuIndex(r, c)] =
-                        GOMOKU_WHITE
+                    for ((r, c) in listOf(7 to 5, 7 to 6, 6 to 6, 8 to 7, 9 to 7)) {
+                        this[gomokuIndex(r, c)] = GOMOKU_BLACK
+                    }
+                    for ((r, c) in listOf(7 to 7, 6 to 5, 5 to 6, 8 to 8, 9 to 9, 10 to 7)) {
+                        this[gomokuIndex(r, c)] = GOMOKU_WHITE
+                    }
                 },
             )
         for (board in positions) {
