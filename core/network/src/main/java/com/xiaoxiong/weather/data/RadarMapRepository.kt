@@ -48,6 +48,15 @@ data class RadarFrame(
  */
 internal const val MAX_RASTER_FRAMES = 64
 
+/**
+ * 卫星云图失败后的负缓存时长。
+ *
+ * 上游断供（如 2026-11 的 SNPP 停更）时，一次加载会依次试 3 个日期候选、
+ * 每个候选拉 4～9 张瓦片，全部 404 仍要 ~3–4s。负缓存让这段时间只付一次，
+ * 而不是每次切到云图页都重打十几张瓦片。
+ */
+internal const val SATELLITE_FAILURE_TTL_MS = 5 * 60 * 1000L
+
 data class SatelliteCloudMap(
     val image: ImageBitmap,
     /** UTC 日期 yyyy-MM-dd（GIBS 日合成产品） */
@@ -75,6 +84,8 @@ class RadarMapRepository(
         }
     private var satelliteKey: String? = null
     private var satelliteMap: SatelliteCloudMap? = null
+    private var satelliteFailedKey: String? = null
+    private var satelliteFailedAt: Long = 0L
 
     /**
      * 雷达时间轴：实况 past + 短临 nowcast（按时间升序）。
@@ -171,16 +182,27 @@ class RadarMapRepository(
         if (!forceRefresh) {
             cacheMutex.withLock {
                 if (satelliteKey == coordKey) satelliteMap?.let { return it }
+                val failedAt = satelliteFailedAt
+                if (satelliteFailedKey == coordKey &&
+                    System.currentTimeMillis() - failedAt in 0..SATELLITE_FAILURE_TTL_MS
+                ) {
+                    return null
+                }
             }
         }
         val loaded =
             withContext(Dispatchers.IO) {
                 runCatchingCancellable { composeSatellite(latitude, longitude, zoom, size) }.getOrNull()
             }
-        if (loaded != null) {
-            cacheMutex.withLock {
+        cacheMutex.withLock {
+            if (loaded != null) {
                 satelliteKey = coordKey
                 satelliteMap = loaded
+                satelliteFailedKey = null
+                satelliteFailedAt = 0L
+            } else {
+                satelliteFailedKey = coordKey
+                satelliteFailedAt = System.currentTimeMillis()
             }
         }
         return loaded
@@ -472,9 +494,15 @@ class RadarMapRepository(
         private const val MAX_MEMORY_FRAMES = 40
         private const val MAX_BASEMAP_CACHE = 4
         private const val PREFETCH_PARALLELISM = 6
+
+        /**
+         * NOAA-20 接替 SNPP：SNPP 真彩日合成在 2026-11-02 后停止发布，
+         * 原 `VIIRS_SNPP_CorrectedReflectance_TrueColor` 会持续 404。
+         * 路径格式（default/{date}/GoogleMapsCompatible_Level9）两代一致。
+         */
         private const val GIBS_LAYER =
-            "VIIRS_SNPP_CorrectedReflectance_TrueColor"
-        private const val GIBS_LAYER_SHORT = "VIIRS SNPP"
+            "VIIRS_NOAA20_CorrectedReflectance_TrueColor"
+        private const val GIBS_LAYER_SHORT = "VIIRS NOAA-20"
 
         /** 优先昨天（日合成更完整），再回退今天 / 前天 */
         fun gibsDateCandidates(): List<String> {

@@ -625,7 +625,14 @@ class WeatherAlertGeneratorTest {
             (0..23).map { hour ->
                 WeatherFixtures.hourly(
                     "2026-08-02T%02d:00".format(hour),
-                    precipitationMm = if (hour <= 18) 3.0 else if (hour == 20) 22.0 else 0.0,
+                    precipitationMm =
+                        if (hour <= 18) {
+                            3.0
+                        } else if (hour == 20) {
+                            22.0
+                        } else {
+                            0.0
+                        },
                     precipProbability = if (hour == 20) 95 else 0,
                 )
             }
@@ -661,7 +668,14 @@ class WeatherAlertGeneratorTest {
             (0..23).map { hour ->
                 WeatherFixtures.hourly(
                     "2026-08-02T%02d:00".format(hour),
-                    precipitationMm = if (hour <= 18) 3.0 else if (hour == 20) 10.0 else 0.0,
+                    precipitationMm =
+                        if (hour <= 18) {
+                            3.0
+                        } else if (hour == 20) {
+                            10.0
+                        } else {
+                            0.0
+                        },
                     precipProbability = if (hour == 20) 90 else 0,
                 )
             }

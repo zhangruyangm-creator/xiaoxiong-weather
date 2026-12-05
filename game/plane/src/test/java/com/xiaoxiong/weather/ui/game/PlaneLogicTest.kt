@@ -372,7 +372,12 @@ class PlaneLogicTest {
         var maxAbsVx = 0f
         var held = false
         for (t in 0 until 18000) {
-            val e = boss2().also { it.x = x; it.y = y; it.ageTicks = t }
+            val e =
+                boss2().also {
+                    it.x = x
+                    it.y = y
+                    it.ageTicks = t
+                }
             val (vx, vy) = PlaneLogic.enemyVelocity(e, 50f, 180f, 1f)
             x += vx / 60f
             y += vy / 60f
