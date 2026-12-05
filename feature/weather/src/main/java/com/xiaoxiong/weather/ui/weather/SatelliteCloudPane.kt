@@ -53,7 +53,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
-/** 真彩云图半透明，让底下 CARTO 底图透出道路与地名 */
+/** 真彩云图半透明，让底下 Esri 底图透出道路与地名 */
 private const val CLOUD_OVERLAY_ALPHA = 0.78f
 
 @Composable

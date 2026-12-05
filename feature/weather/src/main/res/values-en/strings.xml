@@ -45,7 +45,7 @@
     <string name="chart_selected_at">Selected %1$s</string>
     <string name="chart_sub">Drag across the chart to pick a time</string>
     <string name="chart_title">Line chart</string>
-    <string name="cloud_attribution">Clouds NASA GIBS / VIIRS · basemap CARTO · fullscreen opens Windy satellite</string>
+    <string name="cloud_attribution">Clouds NASA GIBS / VIIRS · basemap Esri · fullscreen opens Windy satellite</string>
     <string name="cloud_date">Image date %1$s (UTC)</string>
     <string name="cloud_empty">No cloud imagery for this area</string>
     <string name="cloud_hint">True-color daily mosaic over basemap · red dot is the city</string>
@@ -192,7 +192,7 @@
     <string name="precip_past_dry">Little rain in recent hours</string>
     <string name="precip_past_mm">About %1$.1f mm recently</string>
     <string name="precip_probability">Precip chance</string>
-    <string name="radar_attribution">Radar RainViewer · basemap © CARTO / OSM</string>
+    <string name="radar_attribution">Radar RainViewer · basemap © Esri</string>
     <string name="radar_empty">No radar data for this area</string>
     <string name="radar_fullscreen">Fullscreen</string>
     <string name="radar_hint_center">Red dot is the city · observed + ~1–2h nowcast</string>

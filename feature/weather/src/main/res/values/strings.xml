@@ -45,7 +45,7 @@
     <string name="chart_selected_at">选中 %1$s</string>
     <string name="chart_sub">按住图表左右滑动可选中某一时刻</string>
     <string name="chart_title">折线分析</string>
-    <string name="cloud_attribution">云图 NASA GIBS / VIIRS · 底图 CARTO · 全屏可看 Windy 卫星层</string>
+    <string name="cloud_attribution">云图 NASA GIBS / VIIRS · 底图 Esri · 全屏可看 Windy 卫星层</string>
     <string name="cloud_date">影像日期 %1$s（UTC）</string>
     <string name="cloud_empty">暂无该区域云图</string>
     <string name="cloud_hint">真彩日合成叠底图 · 红点为当前城市</string>
@@ -192,7 +192,7 @@
     <string name="precip_past_dry">近几小时基本无雨</string>
     <string name="precip_past_mm">近几小时约 %1$.1f mm</string>
     <string name="precip_probability">降水概率</string>
-    <string name="radar_attribution">雷达 RainViewer · 底图 © CARTO / OSM</string>
+    <string name="radar_attribution">雷达 RainViewer · 底图 © Esri</string>
     <string name="radar_empty">暂无该区域雷达数据</string>
     <string name="radar_fullscreen">全屏</string>
     <string name="radar_hint_center">中心红点为当前城市 · 实况 + 未来约 1～2 小时短临</string>

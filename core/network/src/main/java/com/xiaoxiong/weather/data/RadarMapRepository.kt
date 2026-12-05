@@ -136,8 +136,11 @@ class RadarMapRepository(
     ): List<RadarFrame> = fetchRadarFrames(latitude, longitude, zoom)
 
     /**
-     * 与 RainViewer 同中心、同缩放的 Web Mercator 底图（Carto Voyager），
+     * 与 RainViewer 同中心、同缩放的 Web Mercator 底图（Esri World Street Map），
      * 便于识别城市与地形；雷达帧叠在上方。
+     *
+     * 原 CARTO Voyager 免 key 瓦片自 2026-12 起返回「API KEY REQUIRED」占位图，
+     * 改用 Esri 公开瓦片服务（注意其 z/y/x 顺序，与常见 z/x/y 不同）。
      */
     suspend fun loadBasemap(
         latitude: Double,
@@ -153,7 +156,7 @@ class RadarMapRepository(
             withContext(Dispatchers.IO) {
                 runCatchingCancellable {
                     composeCenteredMap(latitude, longitude, zoom, size) { z, x, y ->
-                        fetchCartoTile(z, x, y)
+                        fetchBasemapTile(z, x, y)
                     }?.asImageBitmap()
                 }.getOrNull()
             }
@@ -341,12 +344,15 @@ class RadarMapRepository(
         return startX..endX
     }
 
-    private suspend fun fetchCartoTile(
+    private suspend fun fetchBasemapTile(
         zoom: Int,
         x: Int,
         y: Int,
     ): Bitmap? {
-        val url = "https://basemaps.cartocdn.com/rastertiles/voyager/$zoom/$x/$y.png"
+        // Esri 瓦片路径是 {z}/{y}/{x}（先纬度后经度），与 OSM 的 {z}/{x}/{y} 相反
+        val url =
+            "https://server.arcgisonline.com/ArcGIS/rest/services/" +
+                "World_Street_Map/MapServer/tile/$zoom/$y/$x"
         return decodeUrl(url, opaque = true)
     }
 
